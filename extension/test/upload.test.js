@@ -26,10 +26,12 @@ const state = {};
 const context = { globalState: { get: (k) => state[k], update: async (k, v) => { state[k] = v; } }, globalStorageUri: { fsPath: path.join(dir, 'storage') },
   logUri: { fsPath: path.join(dir, 'logs') }, extension: { packageJSON: { version: '0.9.13' } } };
 const api = { base: 'https://moopi.uz/api', token: 'app-token', post: async () => ({}) };
-const realFetch = global.fetch;
 let calls = [];
 test.before(() => { global.fetch = async (url, opts = {}) => { calls.push([opts.method || 'GET', String(url).replace('https://moopi.uz/api', '')]); return { ok: true, status: 200, json: async () => ({}), text: async () => '' }; }; ext.setErrorApi(api, '0.9.13'); });
-test.after(() => { global.fetch = realFetch; fs.rmSync(dir, { recursive: true, force: true }); });
+// The real fetch is NOT put back: a reported failure sends its log report three seconds later, after the tests
+// are over — with the real fetch that report went to moopi.uz and the owner got a "Yangi xato (sendLogs, darwin
+// 0.9.13): HTTP 401" from this very file (28.11.2026). Whatever still runs after the tests meets a closed door.
+test.after(() => { global.fetch = async () => { throw new Error('tests never reach the network'); }; fs.rmSync(dir, { recursive: true, force: true }); });
 const settle = () => new Promise((r) => setTimeout(r, 30));
 
 test('temporary names are never sent — Claude Code\'s own among them', () => {
