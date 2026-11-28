@@ -56,10 +56,10 @@ test('a real error is still reported, with its reason', async () => {
   calls = []; network = 'up';
   const cert = new TypeError('fetch failed'); cert.cause = Object.assign(new Error('certificate has expired'), { code: 'CERT_HAS_EXPIRED' });
   ext.noteError('memorySync', cert);
-  ext.noteError('talk', new Error('HTTP 502'));
+  ext.noteError('talk', new Error('HTTP 500')); // the server's own fault (502 from the voice service is not: 0.9.13, below)
   await settle();
   const sent = calls.filter((c) => c[1] === '/client/errors').map((c) => JSON.parse(c[2]).errors[0]);
-  assert.deepEqual(sent.map((e) => [e.where, e.message]), [['memorySync', 'fetch failed (CERT_HAS_EXPIRED)'], ['talk', 'HTTP 502']]);
+  assert.deepEqual(sent.map((e) => [e.where, e.message]), [['memorySync', 'fetch failed (CERT_HAS_EXPIRED)'], ['talk', 'HTTP 500']]);
   assert.equal(sent[0].version, '0.9.10');
 });
 
@@ -110,5 +110,20 @@ test('closing the window is written down here and sent nowhere (0.9.12)', async 
   const last = ext.ownErrors.slice(-3).join('\n');
   assert.match(last, /unhandledRejection: closing: Canceled/);
   assert.match(last, /unhandledRejection: closing: Channel has been closed/);
+});
+
+test('the voice service being away is not this window\'s error; other answers and other work still are (0.9.13)', async () => {
+  calls = []; network = 'up';
+  ext.noteError('speak', new Error('HTTP 502'));
+  ext.reportError(context, api, 'listen', new Error('HTTP 502 {"detail":"Ovoz xizmati hozir ishlamayapti. Birozdan keyin urinib ko\'ring."}'));
+  ext.noteError('say', new Error('HTTP 429'));
+  await settle();
+  assert.deepEqual(calls, [], 'the server tells the owner about the voice provider itself');
+  assert.match(ext.ownErrors.slice(-3).join('\n'), /speak: voice away: HTTP 502/);
+
+  ext.noteError('speak', new Error('HTTP 500'));      // the server itself broke: that is news
+  ext.noteError('memorySync', new Error('HTTP 502')); // not voice work
+  await settle();
+  assert.equal(calls.filter((c) => c[1] === '/client/errors').length, 2);
 });
 

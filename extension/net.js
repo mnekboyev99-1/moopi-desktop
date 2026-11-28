@@ -50,6 +50,14 @@ function closing(e) {
   return (typeof e === 'object' && e.name === 'Canceled') || /^(Error: )?Cancell?ed$/.test(said) || /Channel has been closed/.test(said);
 }
 
+/** Did MOOPI's server answer a voice request with "the voice service is away" (429, 502, 503, 504)? Behind it
+ *  is the voice provider: no credit left, an unpaid invoice, an outage, the day's limit. The server knows and
+ *  tells the owner itself; sent from here as well, every such answer became one more "Yangi xato" notice
+ *  (26–28.11.2026: 130 of them in three days, all one cause). Only for voice work (0.9.13). */
+function voiceAway(e) {
+  return /^(Error: )?HTTP (429|502|503|504)\b/.test(String((e && typeof e === 'object' && e.message) || e || '').trim());
+}
+
 /** The message with its real reason: "fetch failed (ENOTFOUND mcp.moopi.uz)". */
 function describe(e) {
   const message = String((e && e.message) || e);
@@ -95,4 +103,4 @@ function holder(send, save = () => {}) {
   };
 }
 
-module.exports = { offline, closing, describe, holder };
+module.exports = { offline, closing, voiceAway, describe, holder };

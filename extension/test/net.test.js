@@ -119,3 +119,10 @@ test('the window being closed is told apart from a fault (0.9.12)', () => {
   assert.equal(net.closing(null), false);
 });
 
+test('the server saying the voice service is away is told apart from its own faults (0.9.13)', () => {
+  const net = require('../net.js');
+  for (const m of ['HTTP 502', 'HTTP 503', 'HTTP 504', 'HTTP 429', 'HTTP 502 {"detail":"Ovoz xizmati hozir ishlamayapti."}']) assert.equal(net.voiceAway(new Error(m)), true, m);
+  for (const m of ['HTTP 500', 'HTTP 401', 'HTTP 422 bad audio', 'HTTP 5020', 'no audio', 'fetch failed']) assert.equal(net.voiceAway(new Error(m)), false, m);
+  assert.equal(net.voiceAway(null), false);
+});
+

@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const platform = require('./platform');
+const net = require('./net');
 
 const WORKSPACE_DIR = path.join(os.homedir(), 'MOOPI');
 const VIEW_ID = 'moopi.yordamchi';
@@ -131,7 +132,7 @@ async function finishListening(ctx) {
   } catch (e) {
     phase(ctx, 'idle'); ctx.reportError('listen', e);
     if (e && e.code === 'mic') { note(ctx, ctx.t('as_need_mic')); platform.openPrivacy('mic'); }
-    else note(ctx, ctx.t('as_nothing_heard'));
+    else note(ctx, ctx.t(net.voiceAway(e) ? 'as_voice_away' : 'as_nothing_heard')); // not "nothing heard" when the voice service is away
     return;
   }
   if (!text) { phase(ctx, 'idle'); ctx.noteError('listen', 'empty transcript after ' + seconds + ' s'); note(ctx, seconds < 1 ? ctx.t('as_too_short') : ctx.t('as_nothing_heard')); return; }
@@ -333,7 +334,7 @@ function speak(ctx, text, asked) {
         await state.speaking.done;
         state.speaking = null;
         try { fs.unlinkSync(file); } catch (e) {}
-      } catch (e) { ctx.noteError('say', e); }
+      } catch (e) { ctx.noteError('say', e); if (net.voiceAway(e)) note(ctx, ctx.t('as_voice_away')); }
     });
   });
   state.queue = state.queue.then(() => { if (state.phase === 'speaking') phase(ctx, 'idle'); });

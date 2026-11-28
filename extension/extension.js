@@ -87,6 +87,7 @@ Object.assign(T.uz, {
   as_nothing_heard: "Hech narsa eshitilmadi — yana urinib ko‘ring", as_failed: "Javob bera olmadim. Claude’ga kirganmisiz? Yana urinib ko‘ring.",
   claude_ready: "Claude Code tayyor", claude_installing: "Claude Code o‘rnatilmoqda (150 MB)…", claude_missing: "Claude Code o‘rnatilmagan", claude_failed: "Claude Code o‘rnatilmadi — internetni tekshirib, qayta urinib ko‘ring",
   shot_cancelled: "Ekran rasmi olinmadi", voice_tail: " … davomi ekranda.",
+  as_voice_away: "Ovoz xizmati hozir ishlamayapti \u2014 javob ekranda, yozib davom eting.",
   as_need_mic: "Mac mikrofonga ruxsat bermagan. Ochilgan oynada MOOPI Desktop (yoki VSCodium) ni yoqing va dasturni qayta oching.",
   as_need_screen: "Mac ekranni olishga ruxsat bermagan. Ochilgan oynada «Ekranni yozib olish» ro'yxatida MOOPI Desktop (yoki VSCodium) ni yoqing va dasturni qayta oching.",
   as_too_short: "Juda qisqa — tugmani bosib, gapirib bo'lgach yana bosing.",
@@ -110,6 +111,7 @@ Object.assign(T.ru, {
   as_nothing_heard: "Ничего не услышал — попробуйте ещё", as_failed: "Не смог ответить. Вы вошли в Claude? Попробуйте ещё.",
   claude_ready: "Claude Code готов", claude_installing: "Claude Code устанавливается (150 МБ)…", claude_missing: "Claude Code не установлен", claude_failed: "Claude Code не установился — проверьте интернет и повторите",
   shot_cancelled: "Снимок экрана не сделан", voice_tail: " … дальше на экране.",
+  as_voice_away: "Голосовой сервис сейчас не работает \u2014 ответ на экране, продолжайте текстом.",
   as_need_mic: "Mac не дал доступ к микрофону. В открывшемся окне включите MOOPI Desktop (или VSCodium) и перезапустите программу.",
   as_need_screen: "Mac не дал доступ к записи экрана. В открывшемся окне в списке «Запись экрана» включите MOOPI Desktop (или VSCodium) и перезапустите программу.",
   as_too_short: "Слишком коротко — нажмите, скажите и нажмите ещё раз.",
@@ -338,13 +340,22 @@ async function uploadToMoopi(context, api, fsPath) {
     vscode.window.setStatusBarMessage(t('uploaded').replace('{f}', name), 6000);
     vscode.window.showInformationMessage(t('uploaded').replace('{f}', name));
   } catch (e) {
+    // Gone before it was looked at: it was somebody's temporary file, or it was renamed — its new name comes
+    // by itself. Not an error, and nothing for the person to read (0.9.13).
+    if (e && e.code === 'ENOENT') return;
     reportError(context, api, 'upload', e);
     vscode.window.showWarningMessage(t('upload_failed_f').replace('{f}', name) + ' (' + (e.message || e) + ')');
   }
 }
+/** Temporary names never go to MOOPI. Claude Code writes a file as "<name>.tmp.<process>.<letters>" and then
+ *  renames it: 2.5 s later that name is gone, and each file Claude made in tayyor/ gave the person a "could
+ *  not upload" notice and the owner a "Yangi xato" (28.11.2026). */
+function temporaryName(name) {
+  return name.startsWith('.') || name.startsWith('~$') || /\.(tmp|part|crdownload|swp)$/i.test(name) || /\.tmp\.\d+\.[0-9a-f]+$/i.test(name);
+}
 function wantsSync(context, fsPath) {
   const name = path.basename(fsPath);
-  if (name.startsWith('.') || name.startsWith('~$') || /\.(tmp|part|crdownload|swp)$/i.test(name)) return false;
+  if (temporaryName(name)) return false;
   const from = new Set(context.globalState.get('moopi.fromMoopi') || []);
   return !from.has(fsPath);
 }
@@ -452,8 +463,15 @@ function speak(context, api, text) {
       fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
       await playFile(file);
       try { fs.unlinkSync(file); } catch (e) {}
-    } catch (e) { noteError('speak', e); }
+    } catch (e) { noteError('speak', e); if (net.voiceAway(e)) sayVoiceAway(); }
   });
+}
+/** The voice service is away: one line in the status bar, at most every half hour — the answer is on the screen. */
+let voiceAwaySaid = 0;
+function sayVoiceAway() {
+  if (Date.now() - voiceAwaySaid < 30 * 60 * 1000) return;
+  voiceAwaySaid = Date.now();
+  vscode.window.setStatusBarMessage(t('as_voice_away'), 10000);
 }
 function playFile(file) {
   const p = platform.play(file); voice.player = p;
@@ -566,14 +584,18 @@ async function applyTheme(context, mode) {
 const LOGS_URL = 'https://moopi.uz/api/desktop/logs'; // sessions.moopi.uz until 0.9.5 (07.11.2026: wound down into moopi.uz)
 const ownErrors = [];
 let logsSentAt = 0, logsSendCount = 0;
+/** Voice work: reading aloud, the assistant's voice, listening, dictation. */
+const VOICE_WORK = new Set(['speak', 'say', 'listen', 'talk', 'dictate']);
+const quietVoice = (where, e) => VOICE_WORK.has(where) && net.voiceAway(e);
 function noteError(where, e) {
   // The connection being away (a laptop waking from sleep, Wi-Fi dropping) is not an error of ours: it is
   // written in this window's list — it goes with the next report — and nothing is sent for it (net.js).
   // Neither is the window being closed while something still waited (net.closing).
-  const away = net.offline(e), gone = !away && net.closing(e);
-  const line = `${new Date().toISOString()} ${where}: ${away ? 'offline: ' + net.describe(e) : gone ? 'closing: ' + net.describe(e) : String((e && e.stack) || e).slice(0, 800)}`;
+  // Nor the server saying the voice service is away (net.voiceAway): it tells the owner itself.
+  const away = net.offline(e), gone = !away && net.closing(e), mute = !away && !gone && quietVoice(where, e);
+  const line = `${new Date().toISOString()} ${where}: ${away ? 'offline: ' + net.describe(e) : gone ? 'closing: ' + net.describe(e) : mute ? 'voice away: ' + net.describe(e) : String((e && e.stack) || e).slice(0, 800)}`;
   ownErrors.push(line); if (ownErrors.length > 100) ownErrors.shift();
-  if (away || gone) { console.warn('[moopi]', line); return; }
+  if (away || gone || mute) { console.warn('[moopi]', line); return; }
   console.error('[moopi]', line);
   sendError(where, e);
 }
@@ -673,7 +695,7 @@ async function sendLogs(context, api, reason, quiet) {
 let errorPingAt = 0;
 function reportError(context, api, where, e) {
   noteError(where, e);
-  if (net.offline(e) || net.closing(e)) return; // nothing to report (and, offline, the report could not be sent anyway)
+  if (net.offline(e) || net.closing(e) || quietVoice(where, e)) return; // nothing to report (and, offline, the report could not be sent anyway)
   const now = Date.now();
   if (now - errorPingAt > 60000) { errorPingAt = now; ping(context, api, `${where}: ${String((e && e.message) || e).slice(0, 300)}`).catch(() => {}); }
   if (now - logsSentAt > 3600 * 1000) { logsSentAt = now; logsSendCount = 0; }
@@ -1529,6 +1551,6 @@ function activate(context) {
   context.subscriptions.push({ dispose: () => { clearInterval(timer); clearInterval(watchTimer); } });
 }
 function deactivate() {}
-module.exports = { activate, deactivate, _test: { giveFile, checkUpdate, prepareWorkspace, subscriptionNote, writeLocalSettings, parseTurn, morningCheck,
+module.exports = { activate, deactivate, _test: { giveFile, checkUpdate, uploadToMoopi, wantsSync, temporaryName, prepareWorkspace, subscriptionNote, writeLocalSettings, parseTurn, morningCheck,
   // errors and reports (test/errors.test.js)
   noteError, reportError, sendLogs, takeHeldLogs, logReports, ownErrors, setErrorApi: (api, version) => { errorApi = api; errorExt = version || ''; } } };
