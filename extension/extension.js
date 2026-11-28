@@ -318,7 +318,9 @@ async function giveFile(context, api, id, name, drop) {
 /** Two folders of the workspace are MOOPI's: fayllar/ (what the user gives Claude) and tayyor/ (what Claude
  *  makes, by the CLAUDE.md rule). Every new or changed file there goes into MOOPI's Fayllar with the user's
  *  own sign-in (a plain upload, no model), so the phone and MOOPI's memory see the same files. Files that
- *  came down from MOOPI (giveFile) are left alone. */
+ *  came down from MOOPI (giveFile) are left alone. A file saved again is a newer version of the same file:
+ *  MOOPI is told which one it replaces, so Fayllar holds one of it and not one per save (0.9.13; before, a
+ *  document went up 7 times and a presentation 8 times in four hours). */
 const SYNC_FOLDERS = ['fayllar', 'tayyor'];
 const SYNC_MAX = 25 * 1024 * 1024;
 const pendingUploads = new Map();
@@ -328,12 +330,17 @@ async function uploadToMoopi(context, api, fsPath) {
     const st = fs.statSync(fsPath);
     if (!st.isFile() || st.size === 0 || st.size > SYNC_MAX) return;
     const uploaded = context.globalState.get('moopi.uploaded') || {};
-    if (uploaded[fsPath] === st.mtimeMs) return;
+    // What is remembered of a path: when it was last sent and as which file of MOOPI's ({m, id}; before
+    // 0.9.13 only the time, a number).
+    const known = uploaded[fsPath], sentAt = known && typeof known === 'object' ? known.m : known;
+    const earlier = known && typeof known === 'object' && Number.isInteger(known.id) ? known.id : null;
+    if (sentAt === st.mtimeMs) return;
     const form = new FormData();
     form.append('file', new Blob([fs.readFileSync(fsPath)]), name);
-    const r = await fetch(`${api.base}/files`, { method: 'POST', headers: { Authorization: 'Bearer ' + api.token }, body: form });
+    const r = await fetch(`${api.base}/files${earlier ? '?replaces=' + earlier : ''}`, { method: 'POST', headers: { Authorization: 'Bearer ' + api.token }, body: form });
     if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 120));
-    uploaded[fsPath] = st.mtimeMs;
+    let id = null; try { id = (await r.json()).id; } catch (e) {}
+    uploaded[fsPath] = { m: st.mtimeMs, id: Number.isInteger(id) ? id : earlier };
     const keys = Object.keys(uploaded); if (keys.length > 1000) for (const k of keys.slice(0, keys.length - 1000)) delete uploaded[k];
     await context.globalState.update('moopi.uploaded', uploaded);
     console.log('[moopi] uploaded', fsPath);

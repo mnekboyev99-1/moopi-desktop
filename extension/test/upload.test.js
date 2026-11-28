@@ -27,7 +27,8 @@ const context = { globalState: { get: (k) => state[k], update: async (k, v) => {
   logUri: { fsPath: path.join(dir, 'logs') }, extension: { packageJSON: { version: '0.9.13' } } };
 const api = { base: 'https://moopi.uz/api', token: 'app-token', post: async () => ({}) };
 let calls = [];
-test.before(() => { global.fetch = async (url, opts = {}) => { calls.push([opts.method || 'GET', String(url).replace('https://moopi.uz/api', '')]); return { ok: true, status: 200, json: async () => ({}), text: async () => '' }; }; ext.setErrorApi(api, '0.9.13'); });
+let nextId = 1000;
+test.before(() => { global.fetch = async (url, opts = {}) => { const p = String(url).replace('https://moopi.uz/api', ''); calls.push([opts.method || 'GET', p]); return { ok: true, status: 200, json: async () => (p.startsWith('/files') ? { id: ++nextId } : {}), text: async () => '' }; }; ext.setErrorApi(api, '0.9.13'); });
 // The real fetch is NOT put back: a reported failure sends its log report three seconds later, after the tests
 // are over — with the real fetch that report went to moopi.uz and the owner got a "Yangi xato (sendLogs, darwin
 // 0.9.13): HTTP 401" from this very file (28.11.2026). Whatever still runs after the tests meets a closed door.
@@ -69,3 +70,37 @@ test('a real file still goes up, once; a real failure is still told', async () =
   assert.equal(shown.filter((s) => s[0] === 'warn').length, 1, 'the person is told the upload failed');
   assert.ok(calls.some((c) => c[1] === '/client/errors'), 'and so is MOOPI');
 });
+
+test('a file saved again is sent as the newer version of the same file, not as one more', async () => {
+  calls = []; shown.length = 0;
+  const file = path.join(dir, 'tayyor', 'taqdimot.pptx');
+  fs.writeFileSync(file, 'v1');
+  await ext.uploadToMoopi(context, api, file);
+  const first = state['moopi.uploaded'][file].id;
+  assert.ok(Number.isInteger(first));
+  assert.deepEqual(calls.filter((c) => c[1].startsWith('/files')), [['POST', '/files']]);
+
+  fs.writeFileSync(file, 'v2 - tuzatilgan'); fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
+  await ext.uploadToMoopi(context, api, file);
+  assert.deepEqual(calls.filter((c) => c[1].startsWith('/files'))[1], ['POST', '/files?replaces=' + first]);
+  const second = state['moopi.uploaded'][file].id;
+  assert.notEqual(second, first);
+
+  fs.writeFileSync(file, 'v3'); fs.utimesSync(file, new Date(), new Date(Date.now() + 9000));
+  await ext.uploadToMoopi(context, api, file);
+  assert.deepEqual(calls.filter((c) => c[1].startsWith('/files'))[2], ['POST', '/files?replaces=' + second]);
+});
+
+test('what an older version remembered (a time, no id) still works: sent once more, remembered with its id', async () => {
+  calls = [];
+  const file = path.join(dir, 'tayyor', 'eski.md'); fs.writeFileSync(file, 'eski');
+  const m = fs.statSync(file).mtimeMs;
+  state['moopi.uploaded'] = { ...state['moopi.uploaded'], [file]: m };
+  await ext.uploadToMoopi(context, api, file);
+  assert.deepEqual(calls.filter((c) => c[1].startsWith('/files')), [], 'unchanged since it was sent: nothing');
+  fs.writeFileSync(file, 'yangi'); fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
+  await ext.uploadToMoopi(context, api, file);
+  assert.deepEqual(calls.filter((c) => c[1].startsWith('/files')), [['POST', '/files']], 'no id known yet: a plain upload');
+  assert.ok(Number.isInteger(state['moopi.uploaded'][file].id));
+});
+
