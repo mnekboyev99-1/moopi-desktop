@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/vendor/VSCodium.app"
 DST="$ROOT/vendor/MOOPI Desktop.app"
-ICON_PNG="${ICON_PNG:-/Users/mnekboyev/Ai maslahatchi/app/assets/brand/moopi-mark.png}"
+ICON_PNG="${ICON_PNG:-$ROOT/../main/app/assets/brand/moopi-mark.png}"
 [ -d "$SRC" ] || { echo "no $SRC"; exit 1; }
 rm -rf "$DST"; cp -R "$SRC" "$DST"
 PLIST="$DST/Contents/Info.plist"
