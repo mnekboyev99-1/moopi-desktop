@@ -54,42 +54,80 @@ $sb = New-Object System.Text.StringBuilder 256
 $r = [Mci]::mciSendString('record rec', $sb, 256, [IntPtr]::Zero)
 if ($r -ne 0) { [Console]::Error.WriteLine("record failed: $r"); exit 1 }
 $started = Get-Date
+[Console]::Out.WriteLine('ready'); [Console]::Out.Flush()
 while (-not (Test-Path $Stop)) { Start-Sleep -Milliseconds 150; if (((Get-Date) - $started).TotalSeconds -gt $Max) { break } }
+$secs = [int][math]::Floor(((Get-Date) - $started).TotalSeconds)
 [Mci]::mciSendString('stop rec', $sb, 256, [IntPtr]::Zero) | Out-Null
 [Mci]::mciSendString("save rec \`"$Out\`"", $sb, 256, [IntPtr]::Zero) | Out-Null
 [Mci]::mciSendString('close rec', $sb, 256, [IntPtr]::Zero) | Out-Null
+[Console]::Out.WriteLine('ok ' + $secs + 's')
 `;
-/** Starts recording. Returns {file, stop(): Promise<{file, size}>}; stop() after the recorder exited. */
-function startRecording(extensionPath, maxSec) {
+const MIN_AUDIO_BYTES = 3000;      // less than this is no sound at all (a tenth of a second on Windows)
+const SOON_AFTER_READY_MS = 1000;  // let go within a second of the recorder being ready: nothing could be said
+const STARTING_MS = 5000;          // a recorder that has not said "ready" within this is not "still starting"
+/** What a finished recording was, from its file and the recorder's own words:
+ *   'mic'   — the system refused the microphone;
+ *   'short' — let go before anything could be recorded: the second tap came while the recorder was still
+ *             starting (on Windows PowerShell needs a moment before it records) or within a second of it.
+ *             The person's tap, not a fault (one person, 02.12.2026: "no audio" reported to the owner);
+ *   'none'  — the recorder ran and still gave no sound: a fault;
+ *   null    — there is sound. */
+function recordingVerdict({ size, err, startedAt, readyAt, stoppedAt }) {
+  if (/microphone denied/.test(err || '')) return 'mic';
+  if (size >= MIN_AUDIO_BYTES) return null;
+  if (err) return 'none';
+  return (readyAt ? stoppedAt - readyAt < SOON_AFTER_READY_MS : stoppedAt - startedAt < STARTING_MS) ? 'short' : 'none';
+}
+/** Starts recording. Returns {file, ready, isReady(), stop(): Promise<{file, size, seconds}>, cancel()}.
+ *  [ready] resolves when the recorder really records: at once on the Mac, on Windows when its script says
+ *  "ready" (it first has to start PowerShell and build its bridge to the sound system) — until then the bar
+ *  must not say "listening". stop() waits for the recorder to exit; a recording let go too soon to hold
+ *  anything is thrown with code 'short'. [io] stands in for the system in tests. */
+function startRecording(extensionPath, maxSec, io = {}) {
+  const spawn = io.spawn || cp.spawn, now = io.now || Date.now, plat = io.plat || process.platform;
+  const MAC = plat === 'darwin', WIN = plat === 'win32'; // here: the system this recorder is for
   const id = `moopi-rec-${Date.now()}`, stopFile = path.join(tmp(), id + '.stop');
   let child, file, err = '';
   if (MAC) {
     file = path.join(tmp(), id + '.m4a');
     const bin = path.join(extensionPath, 'bin', 'darwin', 'moopi-rec');
     try { fs.chmodSync(bin, 0o755); } catch (e) {}
-    child = cp.spawn(bin, [file, stopFile, String(maxSec || 120)]);
+    child = spawn(bin, [file, stopFile, String(maxSec || 120)]);
   } else if (WIN) {
     file = path.join(tmp(), id + '.wav');
     const script = path.join(tmp(), id + '.ps1');
     fs.writeFileSync(script, RECORD_PS);
-    child = cp.spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Out', file, '-Stop', stopFile, '-Max', String(maxSec || 120)], { windowsHide: true });
+    child = spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Out', file, '-Stop', stopFile, '-Max', String(maxSec || 120)], { windowsHide: true });
     child.on('exit', () => { try { fs.unlinkSync(script); } catch (e) {} });
   } else {
     throw new Error('recording: unsupported platform');
   }
-  let out = '';
-  child.stdout.on('data', (d) => { out += d; });
+  const startedAt = now();
+  let out = '', readyAt = MAC ? startedAt : 0, tellReady;
+  const ready = new Promise((resolve) => { tellReady = resolve; });
+  if (readyAt) tellReady();
+  child.stdout.on('data', (d) => { out += d; if (!readyAt && /\bready\b/.test(out)) { readyAt = now(); tellReady(); } });
   child.stderr.on('data', (d) => { err += d; });
   const exited = new Promise((resolve) => { child.on('exit', resolve); child.on('error', (e) => { err += String(e); resolve(1); }); });
   return {
     file,
+    ready,
+    isReady: () => readyAt > 0,
     stop: async () => {
+      const stoppedAt = now();
       try { fs.writeFileSync(stopFile, 'stop'); } catch (e) {}
       await exited;
       try { fs.unlinkSync(stopFile); } catch (e) {}
       let size = 0; try { size = fs.statSync(file).size; } catch (e) {}
-      if (/microphone denied/.test(err)) { const e = new Error('microphone denied'); e.code = 'mic'; throw e; }
-      if (size < 3000) throw new Error('no audio' + (err ? ': ' + err.replace(/\s+/g, ' ').slice(0, 200) : ''));
+      const verdict = recordingVerdict({ size, err, startedAt, readyAt, stoppedAt });
+      if (verdict === 'mic') { const e = new Error('microphone denied'); e.code = 'mic'; throw e; }
+      if (verdict) {
+        // How long it ran goes with it: the server groups reports without their numbers.
+        const timing = ` (${stoppedAt - startedAt} ms after the tap, recorder ${readyAt ? 'ready after ' + (readyAt - startedAt) + ' ms' : 'not ready'}, ${size} bytes)`;
+        const e = new Error((verdict === 'short' ? 'let go before anything was recorded' : 'no audio' + (err ? ': ' + err.replace(/\s+/g, ' ').trim().slice(0, 200) : '')) + timing);
+        if (verdict === 'short') { e.code = 'short'; try { fs.unlinkSync(file); } catch (x) {} }
+        throw e;
+      }
       const seconds = Number((out.match(/ok (\d+)s/) || [])[1] || 0);
       return { file, size, seconds };
     },
@@ -409,4 +447,4 @@ async function pressEnter() {
   throw new Error('typing: unsupported platform');
 }
 function openAccessibility() { if (MAC) cp.execFile('/usr/bin/open', ['x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'], () => {}); }
-module.exports = { WIN, MAC, openCommand, openLink, startRecording, screenshot, clipboardImage, copyImage, play, activateWindow, openPrivacy, openAccessibility, explorerMenu, startHotkey, parseHotkey, pasteAndEnter, pasteAndEnterPlain, pressEnter, pressEnterPlain, frontState, bringOwnToFront, ownApp, _setOwn, ps, run };
+module.exports = { WIN, MAC, openCommand, openLink, startRecording, recordingVerdict, RECORD_PS, screenshot, clipboardImage, copyImage, play, activateWindow, openPrivacy, openAccessibility, explorerMenu, startHotkey, parseHotkey, pasteAndEnter, pasteAndEnterPlain, pressEnter, pressEnterPlain, frontState, bringOwnToFront, ownApp, _setOwn, ps, run };

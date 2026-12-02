@@ -90,7 +90,7 @@ Object.assign(T.uz, {
   as_voice_away: "Ovoz xizmati hozir ishlamayapti \u2014 javob ekranda, yozib davom eting.",
   as_need_mic: "Mac mikrofonga ruxsat bermagan. Ochilgan oynada MOOPI Desktop (yoki VSCodium) ni yoqing va dasturni qayta oching.",
   as_need_screen: "Mac ekranni olishga ruxsat bermagan. Ochilgan oynada «Ekranni yozib olish» ro'yxatida MOOPI Desktop (yoki VSCodium) ni yoqing va dasturni qayta oching.",
-  as_too_short: "Juda qisqa — tugmani bosib, gapirib bo'lgach yana bosing.",
+  as_too_short: "Juda qisqa — tugmani bosib, gapirib bo'lgach yana bosing.", as_mic_starting: "Mikrofon yoqilmoqda…",
   as_not_taken: "Matn Claude’ga yetib bormadi. U nusxalangan: panelga bosib, Ctrl+V qiling.", as_claude_thinking: "Claude o‘ylayapti…", as_reading: "O‘qiyapman…", as_listening_short: "Eshityapman…", as_answered: "Javob Claude panelida",
   as_remove: "Olib tashlash", as_clip_empty: "Buferda hech narsa yo‘q — avval nusxalang", as_open_window: "Yordamchini ochish",
   as_usage: "Limit", as_replay: "Qayta eshitish", as_nothing: "Hali eshitadigan javob yo‘q.", as_usage_sent: "Claude limiti Claude panelida ochildi (5 soatlik va haftalik).", watch_pick: "Kuzatish", watch_reading: "MOOPI o'qiyapti: {f}", watch_failed: "O'qib bo'lmadi: {f}",
@@ -114,7 +114,7 @@ Object.assign(T.ru, {
   as_voice_away: "Голосовой сервис сейчас не работает \u2014 ответ на экране, продолжайте текстом.",
   as_need_mic: "Mac не дал доступ к микрофону. В открывшемся окне включите MOOPI Desktop (или VSCodium) и перезапустите программу.",
   as_need_screen: "Mac не дал доступ к записи экрана. В открывшемся окне в списке «Запись экрана» включите MOOPI Desktop (или VSCodium) и перезапустите программу.",
-  as_too_short: "Слишком коротко — нажмите, скажите и нажмите ещё раз.",
+  as_too_short: "Слишком коротко — нажмите, скажите и нажмите ещё раз.", as_mic_starting: "Включаю микрофон…",
   as_not_taken: "Текст не дошёл до Claude. Он скопирован: нажмите на панель и вставьте Ctrl+V.", as_claude_thinking: "Claude думает…", as_reading: "Читаю…", as_listening_short: "Слушаю…", as_answered: "Ответ в панели Claude",
   as_remove: "Убрать", as_clip_empty: "В буфере пусто — сначала скопируйте", as_open_window: "Открыть помощника",
   as_usage: "Лимит", as_replay: "Прослушать ещё раз", as_nothing: "Пока нечего прослушать.", as_usage_sent: "Лимит Claude открыт в панели Claude (5-часовой и недельный).", watch_pick: "Отслеживать", watch_reading: "MOOPI читает: {f}", watch_failed: "Не удалось прочитать: {f}",
@@ -1210,8 +1210,9 @@ async function finishDictation(context, api) {
     try { await vscode.commands.executeCommand('claude-vscode.focus'); } catch (e) {}
     vscode.window.showInformationMessage(t('dictate_copied'));
   } catch (e) {
-    reportError(context, api, 'dictate', e);
-    vscode.window.showWarningMessage(t('dictate_failed') + ': ' + ((e && e.message) || e));
+    // Let go before anything was recorded: the person's tap, nothing to report (platform.recordingVerdict).
+    if (e && e.code === 'short') { console.warn('[moopi] dictate:', e.message); vscode.window.showInformationMessage(t('as_too_short')); }
+    else { reportError(context, api, 'dictate', e); vscode.window.showWarningMessage(t('dictate_failed') + ': ' + ((e && e.message) || e)); }
   } finally { dictation.state = 'idle'; sendState(context, api); }
 }
 

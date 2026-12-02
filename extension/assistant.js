@@ -16,8 +16,9 @@ const WORKSPACE_DIR = path.join(os.homedir(), 'MOOPI');
 const VIEW_ID = 'moopi.yordamchi';
 const EXPECT_MS = 5 * 60 * 1000;
 const NOTE_MS = 6000;
+const MIC_STARTING_MS = 4000; // a recorder that never says it is ready is taken as ready after this
 const state = { view: null, status: null, getCtx: null, listening: null, phase: 'idle', caption: '', speaking: null, queue: Promise.resolve(),
-  stopSpeech: false, pendingImage: null, expecting: 0, typing: false, autoStop: null, noteTimer: null, expectTimer: null };
+  stopSpeech: false, pendingImage: null, expecting: 0, typing: false, autoStop: null, noteTimer: null, expectTimer: null, micStarting: false, micTimer: null };
 
 function post(msg) { if (state.view) state.view.webview.postMessage(msg); }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -90,7 +91,7 @@ function showStatus(ctx, override) {
   const p = state.phase;
   s.backgroundColor = undefined; s.command = 'moopi.talk';
   if (override) { s.text = '$(warning) ' + override.slice(0, 70); s.tooltip = override; s.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground'); }
-  else if (p === 'listening') { s.text = '$(record) ' + ctx.t('as_listening_short'); s.tooltip = ctx.t('as_tap_stop'); s.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground'); }
+  else if (p === 'listening') { s.text = (state.micStarting ? '$(sync~spin) ' : '$(record) ') + ctx.t(state.micStarting ? 'as_mic_starting' : 'as_listening_short'); s.tooltip = ctx.t('as_tap_stop'); s.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground'); }
   else if (p === 'thinking') { s.text = '$(sync~spin) ' + (state.caption || ctx.t('as_claude_thinking')); s.tooltip = state.caption || ctx.t('as_claude_thinking'); }
   else if (p === 'speaking') { s.text = '$(unmute) ' + (state.caption || ctx.t('as_reading')); s.tooltip = ctx.t('as_stop'); s.command = 'moopi.assistantStop'; }
   else { s.text = '$(mic) MOOPI'; s.tooltip = ctx.t('as_tap_talk'); }
@@ -113,15 +114,24 @@ async function talk(ctx) {
   stopSpeaking();
   if (!ctx.api.token) { note(ctx, ctx.t('signin')); return; }
   try {
-    state.listening = platform.startRecording(ctx.context.extensionPath, 120);
-    phase(ctx, 'listening', ctx.t('as_listening'));
+    const rec = state.listening = platform.startRecording(ctx.context.extensionPath, 120);
+    // "Listening" only once the recorder records: on Windows it needs a moment to start, and words said
+    // into that moment were lost while the bar already said it was listening.
+    const hears = () => {
+      clearTimeout(state.micTimer);
+      if (state.listening !== rec || !state.micStarting) return;
+      state.micStarting = false; phase(ctx, 'listening', ctx.t('as_listening'));
+    };
+    state.micStarting = !rec.isReady();
+    phase(ctx, 'listening', ctx.t(state.micStarting ? 'as_mic_starting' : 'as_listening'));
+    if (state.micStarting) { rec.ready.then(hears); state.micTimer = setTimeout(hears, MIC_STARTING_MS); }
     ctx.sendState();
     state.autoStop = setTimeout(() => finishListening(ctx).catch(() => {}), 121000);
-  } catch (e) { state.listening = null; phase(ctx, 'idle'); ctx.reportError('talk', e); note(ctx, ctx.t('dictate_failed') + ': ' + (e.message || e)); }
+  } catch (e) { state.listening = null; state.micStarting = false; phase(ctx, 'idle'); ctx.reportError('talk', e); note(ctx, ctx.t('dictate_failed') + ': ' + (e.message || e)); }
 }
 async function finishListening(ctx) {
   const rec = state.listening; if (!rec) return;
-  state.listening = null; clearTimeout(state.autoStop);
+  state.listening = null; clearTimeout(state.autoStop); clearTimeout(state.micTimer); state.micStarting = false;
   phase(ctx, 'thinking', ctx.t('as_thinking'));
   ctx.sendState();
   let text = '', seconds = 0;
@@ -130,7 +140,10 @@ async function finishListening(ctx) {
     text = await transcribe(ctx, got.file);
     try { fs.unlinkSync(got.file); } catch (e) {}
   } catch (e) {
-    phase(ctx, 'idle'); ctx.reportError('listen', e);
+    phase(ctx, 'idle');
+    // Let go before anything was recorded (a second tap at once): the person's tap, nothing to report.
+    if (e && e.code === 'short') { console.warn('[moopi] listen:', e.message); note(ctx, ctx.t('as_too_short')); return; }
+    ctx.reportError('listen', e);
     if (e && e.code === 'mic') { note(ctx, ctx.t('as_need_mic')); platform.openPrivacy('mic'); }
     else note(ctx, ctx.t(net.voiceAway(e) ? 'as_voice_away' : 'as_nothing_heard')); // not "nothing heard" when the voice service is away
     return;
