@@ -26,6 +26,7 @@ const T = {
         voice_ask: 'Claude javoblarini ovoz bilan o\u2018qib berilsinmi? (MOOPI ovozi, keyin Cmd/Ctrl+Alt+V bilan yoqib-o\u2018chirasiz)', yes: 'Ha', no: 'Yo\u2018q', voice_on: 'Ovozli javob yoqildi', voice_off: 'Ovozli javob o\u2018chirildi',
         tips: 'O\u2018ng tomonda yozasiz, chapda MOOPI ko\u2018rsatadi va bajaradi. Rasm yoki skrinshotni Claude maydoniga tortib tashlang. Fayllar bo\u2018limidagi yulduzcha faylni Claude\u2019ga beradi.', ok: 'Tushundim',
         uploaded: 'MOOPI\u2019ga yuklandi: {f}', upload_failed_f: 'MOOPI\u2019ga yuklab bo\u2018lmadi: {f}',
+        not_kept: 'MOOPI\u2019ga yuklanmadi: {f} \u2014 bu turdagi faylni MOOPI saqlamaydi. Fayl kompyuteringizda turibdi.', and_more: ' va yana {n} ta',
         file_ready: 'Fayl Claude uchun tayyor: {m} \u2014 yozish maydoniga qo\u2018ying (Cmd+V / Ctrl+V).', go_claude: 'Claude\u2019ga o\u2018tish', file_failed: 'Faylni olib bo\u2018lmadi', approvals_waiting: '{n} ta tasdiq kutmoqda', open_approvals: 'Tasdiqlarni ochish',
         send_logs: 'Xatoni yuborish', logs_sent: 'Jurnal MOOPI\u2019ga yuborildi, rahmat.', logs_failed: 'Jurnalni yuborib bo\u2018lmadi', installing_claude: 'Claude Code o\u2018rnatilmoqda\u2026', claude_installed: 'Claude Code o\u2018rnatildi.' },
   ru: { signin: 'Войдите в аккаунт MOOPI', email: 'Email', code: '6-значный код', send_code: 'Отправить код', enter: 'Войти',
@@ -37,6 +38,7 @@ const T = {
         voice_ask: '\u041e\u0437\u0432\u0443\u0447\u0438\u0432\u0430\u0442\u044c \u043e\u0442\u0432\u0435\u0442\u044b Claude \u0433\u043e\u043b\u043e\u0441\u043e\u043c MOOPI? (\u043f\u043e\u0442\u043e\u043c Cmd/Ctrl+Alt+V)', yes: '\u0414\u0430', no: '\u041d\u0435\u0442', voice_on: '\u0413\u043e\u043b\u043e\u0441\u043e\u0432\u044b\u0435 \u043e\u0442\u0432\u0435\u0442\u044b \u0432\u043a\u043b\u044e\u0447\u0435\u043d\u044b', voice_off: '\u0413\u043e\u043b\u043e\u0441\u043e\u0432\u044b\u0435 \u043e\u0442\u0432\u0435\u0442\u044b \u0432\u044b\u043a\u043b\u044e\u0447\u0435\u043d\u044b',
         tips: '\u0421\u043f\u0440\u0430\u0432\u0430 \u043f\u0438\u0448\u0435\u0442\u0435, \u0441\u043b\u0435\u0432\u0430 MOOPI \u043f\u043e\u043a\u0430\u0437\u044b\u0432\u0430\u0435\u0442 \u0438 \u0434\u0435\u043b\u0430\u0435\u0442. \u041f\u0435\u0440\u0435\u0442\u0430\u0449\u0438\u0442\u0435 \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0443 \u0432 \u043f\u043e\u043b\u0435 Claude. \u0417\u0432\u0451\u0437\u0434\u043e\u0447\u043a\u0430 \u0432 \u0424\u0430\u0439\u043b\u0430\u0445 \u043f\u0435\u0440\u0435\u0434\u0430\u0451\u0442 \u0444\u0430\u0439\u043b Claude.', ok: '\u041f\u043e\u043d\u044f\u0442\u043d\u043e',
         uploaded: '\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043e \u0432 MOOPI: {f}', upload_failed_f: '\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c \u0432 MOOPI: {f}',
+        not_kept: '\u041d\u0435 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043e \u0432 MOOPI: {f} \u2014 \u0444\u0430\u0439\u043b\u044b \u0442\u0430\u043a\u043e\u0433\u043e \u0442\u0438\u043f\u0430 MOOPI \u043d\u0435 \u0445\u0440\u0430\u043d\u0438\u0442. \u0424\u0430\u0439\u043b \u043e\u0441\u0442\u0430\u043b\u0441\u044f \u043d\u0430 \u043a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440\u0435.', and_more: ' \u0438 \u0435\u0449\u0451 {n}',
         file_ready: '\u0424\u0430\u0439\u043b \u0433\u043e\u0442\u043e\u0432 \u0434\u043b\u044f Claude: {m} \u2014 \u0432\u0441\u0442\u0430\u0432\u044c\u0442\u0435 \u0432 \u043f\u043e\u043b\u0435 \u0432\u0432\u043e\u0434\u0430 (Cmd+V / Ctrl+V).', go_claude: '\u041f\u0435\u0440\u0435\u0439\u0442\u0438 \u043a Claude', file_failed: '\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u043e\u043b\u0443\u0447\u0438\u0442\u044c \u0444\u0430\u0439\u043b', approvals_waiting: '{n} \u0437\u0430\u043f\u0440\u043e\u0441\u043e\u0432 \u0436\u0434\u0443\u0442 \u043e\u0434\u043e\u0431\u0440\u0435\u043d\u0438\u044f', open_approvals: '\u041e\u0442\u043a\u0440\u044b\u0442\u044c \u043e\u0434\u043e\u0431\u0440\u0435\u043d\u0438\u044f',
         send_logs: '\u041e\u0442\u043f\u0440\u0430\u0432\u0438\u0442\u044c \u043e\u0442\u0447\u0451\u0442 \u043e\u0431 \u043e\u0448\u0438\u0431\u043a\u0435', logs_sent: '\u0416\u0443\u0440\u043d\u0430\u043b \u043e\u0442\u043f\u0440\u0430\u0432\u043b\u0435\u043d \u0432 MOOPI, \u0441\u043f\u0430\u0441\u0438\u0431\u043e.', logs_failed: '\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043e\u0442\u043f\u0440\u0430\u0432\u0438\u0442\u044c \u0436\u0443\u0440\u043d\u0430\u043b', installing_claude: '\u0423\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0430 Claude Code\u2026', claude_installed: 'Claude Code \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d.' },
 };
@@ -320,7 +322,8 @@ async function giveFile(context, api, id, name, drop) {
  *  own sign-in (a plain upload, no model), so the phone and MOOPI's memory see the same files. Files that
  *  came down from MOOPI (giveFile) are left alone. A file saved again is a newer version of the same file:
  *  MOOPI is told which one it replaces, so Fayllar holds one of it and not one per save (0.9.13; before, a
- *  document went up 7 times and a presentation 8 times in four hours). */
+ *  document went up 7 times and a presentation 8 times in four hours). A file of a type MOOPI does not keep
+ *  stays on the computer: said once, not reported (0.9.15, tellNotKept). */
 const SYNC_FOLDERS = ['fayllar', 'tayyor'];
 const SYNC_MAX = 25 * 1024 * 1024;
 const pendingUploads = new Map();
@@ -338,6 +341,15 @@ async function uploadToMoopi(context, api, fsPath) {
     const form = new FormData();
     form.append('file', new Blob([fs.readFileSync(fsPath)]), name);
     const r = await fetch(`${api.base}/files${earlier ? '?replaces=' + earlier : ''}`, { method: 'POST', headers: { Authorization: 'Bearer ' + api.token }, body: form });
+    if (r.status === 422) {
+      // MOOPI read the file and does not keep it: its type (an empty or oversized one never gets this far).
+      // Nothing broke — the person is told once, calmly, and this version of the file is not offered again.
+      uploaded[fsPath] = { m: st.mtimeMs, id: earlier, no: true };
+      await context.globalState.update('moopi.uploaded', uploaded);
+      console.log('[moopi] not kept by MOOPI: a ' + (path.extname(name).toLowerCase() || 'nameless') + ' file');
+      if (!(known && typeof known === 'object' && known.no)) tellNotKept(name);
+      return;
+    }
     if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 120));
     let id = null; try { id = (await r.json()).id; } catch (e) {}
     uploaded[fsPath] = { m: st.mtimeMs, id: Number.isInteger(id) ? id : earlier };
@@ -353,6 +365,22 @@ async function uploadToMoopi(context, api, fsPath) {
     reportError(context, api, 'upload', e);
     vscode.window.showWarningMessage(t('upload_failed_f').replace('{f}', name) + ' (' + (e.message || e) + ')');
   }
+}
+/** Files MOOPI does not keep (03.12.2026, one person, Windows: Claude copied four .html working files into
+ *  tayyor/ beside the PDFs it had made from them; the server answered "this type is not supported" four
+ *  times, the person got four "could not upload … HTTP 422 {…}" warnings and the owner a "Yangi xato" — and,
+ *  nothing being remembered of a refusal, the same again at every start). A refusal is the server's answer,
+ *  not a fault: one calm notice for however many files came together, once for each of them. */
+const NOT_KEPT_WAIT_MS = 1500;
+const notKept = { names: [], timer: null };
+function tellNotKept(name) {
+  notKept.names.push(name);
+  clearTimeout(notKept.timer);
+  notKept.timer = setTimeout(() => {
+    const names = notKept.names.splice(0);
+    const f = names.slice(0, 3).join(', ') + (names.length > 3 ? t('and_more').replace('{n}', names.length - 3) : '');
+    vscode.window.showInformationMessage(t('not_kept').replace('{f}', f));
+  }, NOT_KEPT_WAIT_MS);
 }
 /** Temporary names never go to MOOPI. Claude Code writes a file as "<name>.tmp.<process>.<letters>" and then
  *  renames it: 2.5 s later that name is gone, and each file Claude made in tayyor/ gave the person a "could

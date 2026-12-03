@@ -51,4 +51,9 @@ xotiraga yozilganini bilasan: yozilmagan narsa yo'qoladi.
   va hujjatlar `in/` ichida bo'ladi. "Fayl yubordim" desa yoki xabarida `in/...` yo'li bo'lsa, o'sha faylni o'qi.
 - Yaratgan natijalaringni (hujjat, jadval, taqdimot, rasm) `tayyor/` papkasiga yoz, ma'noli nom bilan.
   Bu ikki papkadagi fayllar MOOPI'ga o'zi yuklanadi va foydalanuvchining telefonida ham ko'rinadi.
+- MOOPI faqat shu turdagi fayllarni saqlaydi: PDF, Word (.docx), Excel (.xlsx, .csv), taqdimot (.pptx), rasm
+  (.png, .jpg, .gif, .webp), video, audio va matn (.txt, .md, .json, .xml). `tayyor/` ga tayyor natijani shu
+  turlardan birida qo'y. Oraliq ishchi fayllarni (PDF qilingan HTML manbasi, skript, arxiv) u yerga
+  ko'chirma: ular MOOPI'ga yuklanmaydi va telefonda ko'rinmaydi. Foydalanuvchi aynan boshqa turdagi faylni
+  so'ragan bo'lsa, uni `tayyor/` ga qo'y va faqat shu kompyuterda turishini ayt.
 - `xotira/`, `fayllar/`, `tayyor/` dan boshqa joyga fayl yozma; vaqtinchalik ishlarni `/tmp` da qil.

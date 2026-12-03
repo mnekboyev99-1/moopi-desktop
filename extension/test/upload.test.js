@@ -24,7 +24,7 @@ Module._load = load;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moopi-upload-'));
 const state = {};
 const context = { globalState: { get: (k) => state[k], update: async (k, v) => { state[k] = v; } }, globalStorageUri: { fsPath: path.join(dir, 'storage') },
-  logUri: { fsPath: path.join(dir, 'logs') }, extension: { packageJSON: { version: '0.9.13' } } };
+  logUri: { fsPath: path.join(dir, 'logs') }, extension: { packageJSON: { version: '0.9.15' } } };
 const api = { base: 'https://moopi.uz/api', token: 'app-token', post: async () => ({}) };
 let calls = [];
 let nextId = 1000;
@@ -62,13 +62,68 @@ test('a real file still goes up, once; a real failure is still told', async () =
   await ext.uploadToMoopi(context, api, file); // unchanged: not again
   assert.equal(calls.length, 1);
 
-  const refused = path.join(dir, 'tayyor', 'katta.md'); fs.writeFileSync(refused, 'x');
+  const failed = path.join(dir, 'tayyor', 'katta.md'); fs.writeFileSync(failed, 'x');
   const ok = global.fetch;
-  global.fetch = async (url, opts = {}) => (String(url).endsWith('/files') ? { ok: false, status: 422, text: async () => 'Fayl turi qabul qilinmaydi' } : ok(url, opts));
+  global.fetch = async (url, opts = {}) => (String(url).endsWith('/files') ? { ok: false, status: 500, text: async () => 'Internal Server Error' } : ok(url, opts));
   shown.length = 0;
-  try { await ext.uploadToMoopi(context, api, refused); await settle(); } finally { global.fetch = ok; }
+  try { await ext.uploadToMoopi(context, api, failed); await settle(); } finally { global.fetch = ok; }
   assert.equal(shown.filter((s) => s[0] === 'warn').length, 1, 'the person is told the upload failed');
   assert.ok(calls.some((c) => c[1] === '/client/errors'), 'and so is MOOPI');
+  assert.equal(state['moopi.uploaded'][failed], undefined, 'nothing is remembered of a failure: it is tried again');
+});
+
+// 0.9.15. One person, 03.12.2026, Windows: Claude copied four .html working files into tayyor/ beside the PDFs it
+// had made from them. MOOPI does not keep that type ("HTTP 422 … Bu turdagi fayl qo'llab-quvvatlanmaydi"): four
+// warnings for the person, a "Yangi xato (upload)" for the owner, and the same again at every start.
+test('files of a type MOOPI does not keep: one calm notice for all of them, nothing reported, not offered again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  calls = []; shown.length = 0;
+  const ok = global.fetch;
+  global.fetch = async (url, opts = {}) => (/\/files(\?|$)/.test(String(url)) && opts.method === 'POST'
+    ? (calls.push(['POST', String(url).replace('https://moopi.uz/api', '')]), { ok: false, status: 422, text: async () => '{"detail":"Bu turdagi fayl qo\'llab-quvvatlanmaydi."}' })
+    : ok(url, opts));
+  const names = ['yoriqnoma-1.html', 'yoriqnoma-2.html', 'yoriqnoma-3.html', 'yoriqnoma-4.html'];
+  const paths = names.map((n) => path.join(dir, 'tayyor', n));
+  try {
+    for (const p of paths) fs.writeFileSync(p, '<h1>Yo\'riqnoma</h1>');
+    for (const p of paths) await ext.uploadToMoopi(context, api, p);
+    assert.equal(calls.filter((c) => c[1] === '/files').length, 4);
+    assert.deepEqual(shown, [], 'nothing yet: the four are gathered');
+    t.mock.timers.tick(1500);
+    assert.equal(shown.length, 1, 'one notice for the four');
+    assert.equal(shown[0][0], 'info');
+    assert.match(shown[0][1], /yoriqnoma-1\.html, yoriqnoma-2\.html, yoriqnoma-3\.html va yana 1 ta/);
+    assert.doesNotMatch(shown[0][1], /HTTP|422|detail/);
+    assert.equal(calls.some((c) => c[1] === '/client/errors'), false, 'the owner is not told: nothing broke');
+
+    // The next start looks over the folder again: the same files are not offered, nothing is said.
+    calls = []; shown.length = 0;
+    for (const p of paths) await ext.uploadToMoopi(context, api, p);
+    t.mock.timers.tick(1500);
+    assert.deepEqual(calls, []);
+    assert.deepEqual(shown, []);
+
+    // Claude saves one of them again: offered once more (the server's list may have grown), said no more.
+    fs.writeFileSync(paths[0], '<h1>Yo\'riqnoma, 2</h1>'); fs.utimesSync(paths[0], new Date(), new Date(Date.now() + 5000));
+    await ext.uploadToMoopi(context, api, paths[0]);
+    t.mock.timers.tick(1500);
+    assert.deepEqual(calls, [['POST', '/files']]);
+    assert.deepEqual(shown, []);
+  } finally { global.fetch = ok; }
+
+  // The type is taken after all (a later server): the file goes up like any other and is remembered as sent.
+  fs.writeFileSync(paths[1], '<h1>Yo\'riqnoma, yangi</h1>'); fs.utimesSync(paths[1], new Date(), new Date(Date.now() + 7000));
+  calls = []; shown.length = 0;
+  await ext.uploadToMoopi(context, api, paths[1]);
+  assert.deepEqual(calls.filter((c) => c[1].startsWith('/files')), [['POST', '/files']]);
+  assert.ok(Number.isInteger(state['moopi.uploaded'][paths[1]].id));
+  assert.equal(state['moopi.uploaded'][paths[1]].no, undefined);
+});
+
+test('the work folder\'s rules tell Claude which files MOOPI keeps and to leave working files out of tayyor/', () => {
+  const rules = fs.readFileSync(path.join(__dirname, '..', 'workspace', 'CLAUDE.md'), 'utf8');
+  assert.match(rules, /MOOPI faqat shu turdagi fayllarni saqlaydi/);
+  assert.match(rules, /Oraliq ishchi fayllarni[^]*?ko'chirma/);
 });
 
 test('a file saved again is sent as the newer version of the same file, not as one more', async () => {
