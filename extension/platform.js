@@ -41,7 +41,11 @@ async function openLink(url) {
   await run(command[0], command[1]);
 }
 
-// ---------- the microphone: tap to start, tap to stop; two minutes at most ----------
+// ---------- the microphone: tap to start, tap to stop; ten minutes at most ----------
+// Two minutes until 0.9.16. One person, 02.12.2026, Windows, spoke in long thoughts: 10 of 16 recordings that
+// day were cut at the limit without a word, and what came after it never reached Claude ("I said it in my
+// last voice message, you did not put it in").
+const MAX_RECORD_SECONDS = 600;
 const RECORD_PS = `param([string]$Out, [string]$Stop, [int]$Max = 120)
 $code = @"
 using System; using System.Text; using System.Runtime.InteropServices;
@@ -62,6 +66,89 @@ $secs = [int][math]::Floor(((Get-Date) - $started).TotalSeconds)
 [Mci]::mciSendString('close rec', $sb, 256, [IntPtr]::Zero) | Out-Null
 [Console]::Out.WriteLine('ok ' + $secs + 's')
 `;
+// Windows: the recorder kept ready (0.9.16). Each recording used to start PowerShell and build its bridge to the
+// sound system anew — 6 to 9 seconds on that person's computer, and the beginning of every recording fell into
+// them. Now one PowerShell is started when the window comes up, builds the bridge once and waits for a line on
+// its input: "rec <id> <max>" records into <Dir>\<id>.wav until <Dir>\<id>.stop appears, the same steps as
+// RECORD_PS. The microphone is opened only for a recording and closed after it; a closed input (the window
+// gone) ends the helper. Only ASCII crosses the pipes: the folder comes as an argument, the lines carry ids.
+const WARM_PS = `param([string]$Dir)
+$code = @"
+using System; using System.Text; using System.Runtime.InteropServices;
+public class Mci { [DllImport("winmm.dll", CharSet=CharSet.Unicode)] public static extern int mciSendString(string cmd, StringBuilder ret, int len, IntPtr h); }
+"@
+Add-Type -TypeDefinition $code
+$sb = New-Object System.Text.StringBuilder 256
+function Say([string]$t) { [Console]::Out.WriteLine($t); [Console]::Out.Flush() }
+Say 'warm'
+while ($true) {
+  $line = [Console]::In.ReadLine()
+  if ($line -eq $null) { break }
+  $p = $line.Trim().Split(' ')
+  if ($p[0] -eq 'ping') { Say 'pong'; continue }
+  if ($p.Length -lt 3 -or $p[0] -ne 'rec' -or $p[1] -notmatch '^[A-Za-z0-9-]+$') { continue }
+  $id = $p[1]; $Max = [int]$p[2]
+  $Out = Join-Path $Dir ($id + '.wav'); $Stop = Join-Path $Dir ($id + '.stop')
+  [Mci]::mciSendString('open new type waveaudio alias rec', $sb, 256, [IntPtr]::Zero) | Out-Null
+  [Mci]::mciSendString('set rec time format ms bitspersample 16 channels 1 samplespersec 16000 bytespersec 32000 alignment 2', $sb, 256, [IntPtr]::Zero) | Out-Null
+  $r = [Mci]::mciSendString('record rec', $sb, 256, [IntPtr]::Zero)
+  if ($r -ne 0) { [Mci]::mciSendString('close rec', $sb, 256, [IntPtr]::Zero) | Out-Null; Say ("failed " + $id + " record failed: " + $r); continue }
+  $started = Get-Date
+  Say ("ready " + $id)
+  while (-not (Test-Path $Stop)) { Start-Sleep -Milliseconds 100; if (((Get-Date) - $started).TotalSeconds -gt $Max) { break } }
+  $secs = [int][math]::Floor(((Get-Date) - $started).TotalSeconds)
+  [Mci]::mciSendString('stop rec', $sb, 256, [IntPtr]::Zero) | Out-Null
+  [Mci]::mciSendString("save rec \`"$Out\`"", $sb, 256, [IntPtr]::Zero) | Out-Null
+  [Mci]::mciSendString('close rec', $sb, 256, [IntPtr]::Zero) | Out-Null
+  Say ("ok " + $id + " " + $secs + "s")
+}
+`;
+// A helper that has not finished a recording this long after "stop" is not answering; a tenth of the recording's
+// own length is added (it saves the whole file then: ten minutes are 19 MB).
+const WARM_ANSWER_MS = 8000;
+let warm = null, warmFailed = false, onWarmFailed = null;
+/** [failedBefore]: the helper once failed on this computer with this version — it is not tried again (the
+ *  extension keeps that; [onFailed] tells it). So a helper that does not work here costs one recording, once. */
+function configureWarm({ failedBefore, onFailed } = {}) { warmFailed = !!failedBefore; onWarmFailed = onFailed || null; }
+/** The helper, started when there is none (Windows only). It is used for a recording only once it has said
+ *  "warm" and answered a "ping" — its bridge is built and its input is read; until then, and after it has
+ *  once failed ([warmFailed]), a recording goes the old way, RECORD_PS. */
+function warmRecorder(io = {}) {
+  const plat = io.plat || process.platform;
+  if (plat !== 'win32' || warmFailed) return null;
+  if (warm && !warm.dead) return warm;
+  const spawn = io.spawn || cp.spawn;
+  let child;
+  try {
+    const script = path.join(tmp(), 'moopi-rec-warm.ps1');
+    fs.writeFileSync(script, WARM_PS);
+    child = spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Dir', tmp()], { windowsHide: true });
+  } catch (e) { return null; }
+  const w = warm = { child, usable: false, busy: false, dead: false, listeners: new Set(), buf: '' };
+  const gone = () => { if (w.dead) return; w.dead = true; w.usable = false; for (const fn of [...w.listeners]) fn(null); };
+  const tell = (text) => { try { child.stdin.write(text + '\n'); return true; } catch (e) { gone(); return false; } };
+  w.tell = tell;
+  w.stop = () => { gone(); try { child.kill(); } catch (e) {} };
+  child.stdout.on('data', (d) => {
+    w.buf += d;
+    for (let i = w.buf.indexOf('\n'); i >= 0; i = w.buf.indexOf('\n')) {
+      const line = w.buf.slice(0, i).trim(); w.buf = w.buf.slice(i + 1);
+      if (line === 'warm') tell('ping');
+      else if (line === 'pong') w.usable = true;
+      else if (line) for (const fn of [...w.listeners]) fn(line);
+    }
+  });
+  if (child.stderr) child.stderr.on('data', () => {});
+  if (child.stdin && child.stdin.on) child.stdin.on('error', gone);
+  child.on('exit', gone); child.on('error', gone);
+  return w;
+}
+/** The helper is let go (the window closes, or it failed: [failed] keeps this run on the old way). */
+function stopWarmRecorder(failed) {
+  if (failed && !warmFailed) { warmFailed = true; if (onWarmFailed) { try { onWarmFailed(); } catch (e) {} } }
+  if (warm) { warm.stop(); warm = null; }
+}
+function _resetWarm() { stopWarmRecorder(); warmFailed = false; onWarmFailed = null; } // tests only
 const MIN_AUDIO_BYTES = 3000;      // less than this is no sound at all (a tenth of a second on Windows)
 const SOON_AFTER_READY_MS = 1000;  // let go within a second of the recorder being ready: nothing could be said
 const STARTING_MS = 5000;          // a recorder that has not said "ready" within this is not "still starting"
@@ -78,58 +165,98 @@ function recordingVerdict({ size, err, startedAt, readyAt, stoppedAt }) {
   if (err) return 'none';
   return (readyAt ? stoppedAt - readyAt < SOON_AFTER_READY_MS : stoppedAt - startedAt < STARTING_MS) ? 'short' : 'none';
 }
-/** Starts recording. Returns {file, ready, isReady(), stop(): Promise<{file, size, seconds}>, cancel()}.
- *  [ready] resolves when the recorder really records: at once on the Mac, on Windows when its script says
- *  "ready" (it first has to start PowerShell and build its bridge to the sound system) — until then the bar
- *  must not say "listening". stop() waits for the recorder to exit; a recording let go too soon to hold
- *  anything is thrown with code 'short'. [io] stands in for the system in tests. */
+/** Starts recording. Returns {file, ready, isReady(), how, stop(): Promise<{file, size, seconds, readyMs, how}>,
+ *  cancel()}. [ready] resolves when the recorder really records: at once on the Mac; on Windows when the
+ *  kept-ready helper says so (a moment), or — without it — when the one-time script does, after it has started
+ *  PowerShell and built its bridge to the sound system (seconds). Until then the bar must not say "listening".
+ *  stop() waits for the recorder to finish; a recording let go too soon to hold anything is thrown with code
+ *  'short'. [how] is 'mac', 'warm' or 'script'. [io] stands in for the system in tests. */
 function startRecording(extensionPath, maxSec, io = {}) {
   const spawn = io.spawn || cp.spawn, now = io.now || Date.now, plat = io.plat || process.platform;
   const MAC = plat === 'darwin', WIN = plat === 'win32'; // here: the system this recorder is for
+  const max = maxSec || MAX_RECORD_SECONDS;
   const id = `moopi-rec-${Date.now()}`, stopFile = path.join(tmp(), id + '.stop');
-  let child, file, err = '';
+  const startedAt = now();
+  let file, err = '', out = '', readyAt = 0, tellReady, finished, how, refused = false;
+  const ready = new Promise((resolve) => { tellReady = resolve; });
+  const nowReady = () => { if (!readyAt) { readyAt = now(); tellReady(); } };
+  const helper = WIN && warm && warm.usable && !warm.busy && !warm.dead ? warm : null;
   if (MAC) {
-    file = path.join(tmp(), id + '.m4a');
+    how = 'mac'; file = path.join(tmp(), id + '.m4a');
     const bin = path.join(extensionPath, 'bin', 'darwin', 'moopi-rec');
     try { fs.chmodSync(bin, 0o755); } catch (e) {}
-    child = spawn(bin, [file, stopFile, String(maxSec || 120)]);
+    const child = spawn(bin, [file, stopFile, String(max)]);
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    finished = new Promise((resolve) => { child.on('exit', resolve); child.on('error', (e) => { err += String(e); resolve(1); }); });
+    nowReady();
+  } else if (helper) {
+    how = 'warm'; file = path.join(tmp(), id + '.wav');
+    helper.busy = true;
+    finished = new Promise((resolve) => {
+      const done = () => { helper.listeners.delete(hear); helper.busy = false; resolve(0); };
+      const hear = (line) => {
+        if (line === null) { if (!err) err = 'the recorder stopped'; done(); return; }
+        const [word, of, ...rest] = line.split(' ');
+        if (of !== id) return;
+        if (word === 'ready') nowReady();
+        else if (word === 'failed') { refused = true; err += rest.join(' '); done(); }
+        else if (word === 'ok') { out += 'ok ' + rest.join(' '); done(); }
+      };
+      helper.listeners.add(hear);
+      if (!helper.tell(`rec ${id} ${max}`)) { if (!err) err = 'the recorder stopped'; done(); }
+    });
   } else if (WIN) {
-    file = path.join(tmp(), id + '.wav');
+    how = 'script'; file = path.join(tmp(), id + '.wav');
     const script = path.join(tmp(), id + '.ps1');
     fs.writeFileSync(script, RECORD_PS);
-    child = spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Out', file, '-Stop', stopFile, '-Max', String(maxSec || 120)], { windowsHide: true });
+    const child = spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Out', file, '-Stop', stopFile, '-Max', String(max)], { windowsHide: true });
     child.on('exit', () => { try { fs.unlinkSync(script); } catch (e) {} });
+    child.stdout.on('data', (d) => { out += d; if (/\bready\b/.test(out)) nowReady(); });
+    child.stderr.on('data', (d) => { err += d; });
+    finished = new Promise((resolve) => { child.on('exit', resolve); child.on('error', (e) => { err += String(e); resolve(1); }); });
   } else {
     throw new Error('recording: unsupported platform');
   }
-  const startedAt = now();
-  let out = '', readyAt = MAC ? startedAt : 0, tellReady;
-  const ready = new Promise((resolve) => { tellReady = resolve; });
-  if (readyAt) tellReady();
-  child.stdout.on('data', (d) => { out += d; if (!readyAt && /\bready\b/.test(out)) { readyAt = now(); tellReady(); } });
-  child.stderr.on('data', (d) => { err += d; });
-  const exited = new Promise((resolve) => { child.on('exit', resolve); child.on('error', (e) => { err += String(e); resolve(1); }); });
+  let stopping = false;
   return {
     file,
     ready,
+    how,
     isReady: () => readyAt > 0,
+    // The recorder ended by itself — its own limit, a refusal, its process gone — before anybody asked it to:
+    // the bar must not go on counting over a recorder that records no more.
+    ended: finished.then(() => !stopping),
     stop: async () => {
       const stoppedAt = now();
+      stopping = true;
       try { fs.writeFileSync(stopFile, 'stop'); } catch (e) {}
-      await exited;
+      let answered = true;
+      if (how === 'warm') {
+        // The helper answers soon after the stop file (it saves the file first); one that does not is let go
+        // and not used again, and what it left behind — a file half written, perhaps — is not taken for a recording.
+        let timer;
+        const patience = (io.answerMs || WARM_ANSWER_MS) + Math.max(0, stoppedAt - startedAt) / 10;
+        answered = await Promise.race([finished.then(() => true), new Promise((resolve) => { timer = setTimeout(() => resolve(false), patience); })]);
+        clearTimeout(timer);
+        if (!answered) { err += 'the recorder did not answer'; stopWarmRecorder(true); }
+      } else await finished;
       try { fs.unlinkSync(stopFile); } catch (e) {}
       let size = 0; try { size = fs.statSync(file).size; } catch (e) {}
-      const verdict = recordingVerdict({ size, err, startedAt, readyAt, stoppedAt });
+      const verdict = answered ? recordingVerdict({ size, err, startedAt, readyAt, stoppedAt }) : 'none';
       if (verdict === 'mic') { const e = new Error('microphone denied'); e.code = 'mic'; throw e; }
       if (verdict) {
+        // A kept-ready recorder that gave no sound is not trusted again — unless it was the sound system that
+        // refused (a microphone unplugged or busy): the one-time script would have been refused the same.
+        if (verdict === 'none' && how === 'warm' && !refused) stopWarmRecorder(true);
         // How long it ran goes with it: the server groups reports without their numbers.
-        const timing = ` (${stoppedAt - startedAt} ms after the tap, recorder ${readyAt ? 'ready after ' + (readyAt - startedAt) + ' ms' : 'not ready'}, ${size} bytes)`;
+        const timing = ` (${stoppedAt - startedAt} ms after the tap, recorder ${readyAt ? 'ready after ' + (readyAt - startedAt) + ' ms' : 'not ready'}, ${size} bytes${how === 'warm' ? ', kept-ready recorder' : ''})`;
         const e = new Error((verdict === 'short' ? 'let go before anything was recorded' : 'no audio' + (err ? ': ' + err.replace(/\s+/g, ' ').trim().slice(0, 200) : '')) + timing);
         if (verdict === 'short') { e.code = 'short'; try { fs.unlinkSync(file); } catch (x) {} }
         throw e;
       }
       const seconds = Number((out.match(/ok (\d+)s/) || [])[1] || 0);
-      return { file, size, seconds };
+      return { file, size, seconds, readyMs: readyAt ? readyAt - startedAt : null, how };
     },
     cancel: () => { try { fs.writeFileSync(stopFile, 'stop'); } catch (e) {} },
   };
@@ -447,4 +574,4 @@ async function pressEnter() {
   throw new Error('typing: unsupported platform');
 }
 function openAccessibility() { if (MAC) cp.execFile('/usr/bin/open', ['x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'], () => {}); }
-module.exports = { WIN, MAC, openCommand, openLink, startRecording, recordingVerdict, RECORD_PS, screenshot, clipboardImage, copyImage, play, activateWindow, openPrivacy, openAccessibility, explorerMenu, startHotkey, parseHotkey, pasteAndEnter, pasteAndEnterPlain, pressEnter, pressEnterPlain, frontState, bringOwnToFront, ownApp, _setOwn, ps, run };
+module.exports = { WIN, MAC, openCommand, openLink, startRecording, recordingVerdict, RECORD_PS, WARM_PS, MAX_RECORD_SECONDS, warmRecorder, stopWarmRecorder, configureWarm, _resetWarm, screenshot, clipboardImage, copyImage, play, activateWindow, openPrivacy, openAccessibility, explorerMenu, startHotkey, parseHotkey, pasteAndEnter, pasteAndEnterPlain, pressEnter, pressEnterPlain, frontState, bringOwnToFront, ownApp, _setOwn, ps, run };

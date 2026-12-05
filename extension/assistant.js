@@ -16,9 +16,14 @@ const WORKSPACE_DIR = path.join(os.homedir(), 'MOOPI');
 const VIEW_ID = 'moopi.yordamchi';
 const EXPECT_MS = 5 * 60 * 1000;
 const NOTE_MS = 6000;
-const MIC_STARTING_MS = 4000; // a recorder that never says it is ready is taken as ready after this
+// A recorder that never says it is ready is taken as ready after this. Four seconds until 0.9.16 — less than one
+// person's recorder needed to start (6–9 s, Windows), so the bar said "listening" over words that were lost.
+const MIC_STARTING_MS = 10000;
+const LAST_SECONDS = 30; // from here the bar counts down what is left of a recording
+const TRANSCRIBE_RETRY_MS = 2000;
 const state = { view: null, status: null, getCtx: null, listening: null, phase: 'idle', caption: '', speaking: null, queue: Promise.resolve(),
-  stopSpeech: false, pendingImage: null, expecting: 0, typing: false, autoStop: null, noteTimer: null, expectTimer: null, micStarting: false, micTimer: null };
+  stopSpeech: false, pendingImage: null, expecting: 0, typing: false, autoStop: null, noteTimer: null, expectTimer: null, micStarting: false, micTimer: null,
+  heardSince: 0, clock: null };
 
 function post(msg) { if (state.view) state.view.webview.postMessage(msg); }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -46,16 +51,19 @@ function resolve(ctx, view) {
 <link rel="stylesheet" href="${css}"></head><body><div id="root"></div><script nonce="${nonce}" src="${js}"></script></body></html>`;
   view.webview.onDidReceiveMessage((m) => onMessage(state.getCtx(), m).catch((e) => { const c = state.getCtx(); c.reportError('assistant:' + m.kind, e); note(c, String((e && e.message) || e)); }));
   view.onDidDispose(() => { if (state.view === view) state.view = null; });
-  post({ kind: 'init', t: strings(ctx), state: state.phase, caption: state.caption });
+  post(initMessage(ctx));
+}
+function initMessage(ctx) {
+  return { kind: 'init', t: strings(ctx), state: state.phase, caption: state.caption, since: state.heardSince || 0, max: platform.MAX_RECORD_SECONDS, last: LAST_SECONDS };
 }
 function strings(ctx) {
   const keys = ['as_ready', 'as_listening', 'as_thinking', 'as_claude_thinking', 'as_reading', 'as_speaking', 'as_tap_talk', 'as_tap_stop', 'as_type', 'as_send',
-    'as_screen', 'as_clip', 'as_usage', 'as_replay', 'as_stop', 'as_new', 'as_image', 'as_remove', 'as_answered'];
+    'as_screen', 'as_clip', 'as_usage', 'as_replay', 'as_stop', 'as_new', 'as_image', 'as_remove', 'as_answered', 'as_time_left'];
   const out = {}; for (const k of keys) out[k] = ctx.t(k); return out;
 }
 
 async function onMessage(ctx, m) {
-  if (m.kind === 'ready') post({ kind: 'init', t: strings(ctx), state: state.phase, caption: state.caption });
+  if (m.kind === 'ready') post(initMessage(ctx));
   else if (m.kind === 'talk') await talk(ctx);
   else if (m.kind === 'ask') await askText(ctx, String(m.text || '').trim());
   else if (m.kind === 'screen') await askScreen(ctx);
@@ -80,8 +88,13 @@ async function newConversation(ctx) {
 
 // ---------- the state: the bar's line and the status bar light ----------
 function phase(ctx, p, caption) {
+  // While a recording runs the bar says so, whatever else happens meanwhile (an answer to the question before
+  // arriving): its clock and the countdown to its limit stay in sight.
+  if (state.listening && p !== 'listening') return;
   state.phase = p; state.caption = caption || '';
-  post({ kind: 'state', state: p, caption: state.caption });
+  if (p !== 'listening') { state.heardSince = 0; clearInterval(state.clock); state.clock = null; }
+  // While it records, the bar counts the time itself from [since]; [max] is where the recording ends.
+  post({ kind: 'state', state: p, caption: state.caption, since: state.heardSince || 0, max: platform.MAX_RECORD_SECONDS, last: LAST_SECONDS });
   showStatus(ctx);
   vscode.commands.executeCommand('setContext', 'moopi.speaking', p === 'speaking').then(undefined, () => {});
   vscode.commands.executeCommand('setContext', 'moopi.listening', p === 'listening').then(undefined, () => {});
@@ -91,12 +104,14 @@ function showStatus(ctx, override) {
   const p = state.phase;
   s.backgroundColor = undefined; s.command = 'moopi.talk';
   if (override) { s.text = '$(warning) ' + override.slice(0, 70); s.tooltip = override; s.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground'); }
-  else if (p === 'listening') { s.text = (state.micStarting ? '$(sync~spin) ' : '$(record) ') + ctx.t(state.micStarting ? 'as_mic_starting' : 'as_listening_short'); s.tooltip = ctx.t('as_tap_stop'); s.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground'); }
+  else if (p === 'listening') { s.text = (state.micStarting ? '$(sync~spin) ' : '$(record) ') + ctx.t(state.micStarting ? 'as_mic_starting' : 'as_listening_short') + (state.heardSince ? ' ' + clock(Date.now() - state.heardSince) : ''); s.tooltip = ctx.t('as_tap_stop'); s.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground'); }
   else if (p === 'thinking') { s.text = '$(sync~spin) ' + (state.caption || ctx.t('as_claude_thinking')); s.tooltip = state.caption || ctx.t('as_claude_thinking'); }
   else if (p === 'speaking') { s.text = '$(unmute) ' + (state.caption || ctx.t('as_reading')); s.tooltip = ctx.t('as_stop'); s.command = 'moopi.assistantStop'; }
   else { s.text = '$(mic) MOOPI'; s.tooltip = ctx.t('as_tap_talk'); }
   s.show();
 }
+/** 75000 → "1:15". */
+function clock(ms) { const sec = Math.max(0, Math.floor(ms / 1000)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
 /** A short line in the bar (red for a problem) and, for a problem, in the status bar for a moment. */
 function note(ctx, text, level) {
   post({ kind: 'note', text, level: level || 'error' });
@@ -114,29 +129,51 @@ async function talk(ctx) {
   stopSpeaking();
   if (!ctx.api.token) { note(ctx, ctx.t('signin')); return; }
   try {
-    const rec = state.listening = platform.startRecording(ctx.context.extensionPath, 120);
+    state.heardSince = 0;
+    const rec = state.listening = platform.startRecording(ctx.context.extensionPath, platform.MAX_RECORD_SECONDS);
     // "Listening" only once the recorder records: on Windows it needs a moment to start, and words said
-    // into that moment were lost while the bar already said it was listening.
+    // into that moment were lost while the bar already said it was listening. From that moment the bar and
+    // the status bar count the time, and the recording ends itself at the limit — said, not silently.
+    // Everything here belongs to this recording alone: a late word from an earlier one changes nothing.
+    let heard = false, fallback = null;
     const hears = () => {
-      clearTimeout(state.micTimer);
-      if (state.listening !== rec || !state.micStarting) return;
-      state.micStarting = false; phase(ctx, 'listening', ctx.t('as_listening'));
+      if (heard || state.listening !== rec) return;
+      heard = true; clearTimeout(fallback);
+      state.micStarting = false; state.heardSince = Date.now();
+      phase(ctx, 'listening', ctx.t('as_listening'));
+      clearInterval(state.clock); state.clock = setInterval(() => showStatus(ctx), 1000);
+      clearTimeout(state.autoStop);
+      state.autoStop = setTimeout(() => finishListening(ctx, true).catch(() => {}), platform.MAX_RECORD_SECONDS * 1000);
     };
     state.micStarting = !rec.isReady();
-    phase(ctx, 'listening', ctx.t(state.micStarting ? 'as_mic_starting' : 'as_listening'));
-    if (state.micStarting) { rec.ready.then(hears); state.micTimer = setTimeout(hears, MIC_STARTING_MS); }
+    if (state.micStarting) {
+      phase(ctx, 'listening', ctx.t('as_mic_starting'));
+      rec.ready.then(hears); fallback = state.micTimer = setTimeout(hears, MIC_STARTING_MS);
+    } else hears();
+    // A recorder that ended by itself (its own limit a moment before ours, a refusal, its process gone) is
+    // finished with at once: the bar does not count over a recorder that records no more.
+    if (rec.ended) rec.ended.then((byItself) => {
+      if (!byItself || state.listening !== rec) return;
+      const atLimit = !!state.heardSince && Date.now() - state.heardSince >= (platform.MAX_RECORD_SECONDS - 2) * 1000;
+      finishListening(ctx, atLimit).catch(() => {});
+    });
     ctx.sendState();
-    state.autoStop = setTimeout(() => finishListening(ctx).catch(() => {}), 121000);
   } catch (e) { state.listening = null; state.micStarting = false; phase(ctx, 'idle'); ctx.reportError('talk', e); note(ctx, ctx.t('dictate_failed') + ': ' + (e.message || e)); }
 }
-async function finishListening(ctx) {
+/** [atLimit]: the recording ran to its limit and ended itself — what was said goes to Claude, and the person
+ *  is told why it stopped. */
+async function finishListening(ctx, atLimit) {
   const rec = state.listening; if (!rec) return;
   state.listening = null; clearTimeout(state.autoStop); clearTimeout(state.micTimer); state.micStarting = false;
   phase(ctx, 'thinking', ctx.t('as_thinking'));
+  if (atLimit) vscode.window.showInformationMessage(ctx.t('as_limit').replace('{n}', String(Math.round(platform.MAX_RECORD_SECONDS / 60))));
   ctx.sendState();
   let text = '', seconds = 0;
   try {
     const got = await rec.stop(); seconds = got.seconds || 0;
+    // How the recorder did, for the next report's log: no words, only times.
+    console.log(`[moopi] recorded ${seconds} s (${got.how || '?'} recorder, ready after ${got.readyMs === null || got.readyMs === undefined ? '?' : got.readyMs} ms${atLimit ? ', ended at the limit' : ''})`);
+    platform.warmRecorder(); // Windows: the helper for the next recording, if this run has none
     text = await transcribe(ctx, got.file);
     try { fs.unlinkSync(got.file); } catch (e) {}
   } catch (e) {
@@ -151,11 +188,16 @@ async function finishListening(ctx) {
   if (!text) { phase(ctx, 'idle'); ctx.noteError('listen', 'empty transcript after ' + seconds + ' s'); note(ctx, seconds < 1 ? ctx.t('as_too_short') : ctx.t('as_nothing_heard')); return; }
   await askText(ctx, text);
 }
-async function transcribe(ctx, file) {
+/** The recording as text. A connection that dropped or a server fault is tried once more: ten minutes of
+ *  somebody's words must not be lost to one bad moment. */
+async function transcribe(ctx, file, again = true) {
   const form = new FormData();
   const name = path.basename(file);
   form.append('file', new Blob([fs.readFileSync(file)], { type: name.endsWith('.wav') ? 'audio/wav' : 'audio/mp4' }), name);
-  const r = await fetch(`${ctx.api.base}/voice/transcribe`, { method: 'POST', headers: { Authorization: 'Bearer ' + ctx.api.token }, body: form });
+  let r;
+  try { r = await fetch(`${ctx.api.base}/voice/transcribe`, { method: 'POST', headers: { Authorization: 'Bearer ' + ctx.api.token }, body: form }); }
+  catch (e) { if (!again) throw e; await wait(TRANSCRIBE_RETRY_MS); return transcribe(ctx, file, false); }
+  if (r.status >= 500 && r.status !== 502 && again) { await wait(TRANSCRIBE_RETRY_MS); return transcribe(ctx, file, false); }
   if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 160));
   return String((((await r.json()) || {}).text) || '').trim();
 }
@@ -256,9 +298,9 @@ async function putInPanel(ctx, text) {
     return false;
   } finally { state.typing = false; }
 }
-/** A command of Claude's own (/usage: the account's limits) typed into the panel; no answer is awaited —
- *  Claude shows it in a window of its own. */
-async function slash(ctx, command) {
+/** A command of Claude's own (/usage: the account's limits; /model: its list of models) typed into the panel;
+ *  no answer is awaited — Claude shows it in a window of its own. [sent] is the line the bar says after. */
+async function slash(ctx, command, sent) {
   if (!ctx.claudeReady()) { ctx.noteError('slash', 'Claude Code not ready (' + ctx.claudeState() + ')'); note(ctx, ctx.t('as_no_brain')); return; }
   if (state.typing) { note(ctx, ctx.t('quick_busy')); return; }
   state.typing = true;
@@ -269,7 +311,7 @@ async function slash(ctx, command) {
     await wait(700);
     await vscode.env.clipboard.writeText(command);
     await keys(ctx, true);
-    note(ctx, ctx.t('as_usage_sent'), 'info');
+    note(ctx, ctx.t(sent || 'as_usage_sent'), 'info');
   } catch (e) {
     if (e && e.code === 'front') { note(ctx, ctx.t('as_not_front')); return; }
     ctx.reportError('slash', e);
@@ -335,7 +377,7 @@ function speak(ctx, text, asked) {
   if (!pieces.length) return;
   pieces.forEach((piece, i) => {
     state.queue = state.queue.then(async () => {
-      if (state.stopSpeech) return;
+      if (state.stopSpeech || state.listening) return; // never into an open microphone: it is on the screen
       try {
         const r = await fetch(`${ctx.api.base}/voice/speak`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ctx.api.token }, body: JSON.stringify({ text: piece }) });
         if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -377,4 +419,5 @@ function report(ctx, kind, text, tool, final, asUser) {
 function listening() { return !!state.listening; }
 function current() { return state.phase; }
 function expecting() { return !!state.expecting && Date.now() - state.expecting < EXPECT_MS; }
-module.exports = { init, open, talk, askText, typeToPanel, putInPanel, focusPanel, onTranscript, askScreen, askClipboard, usage, stop, stopSpeaking, newConversation, listening, current, expecting, report };
+function _view(view) { state.view = view; } // tests only
+module.exports = { init, open, talk, slash, _view, askText, typeToPanel, putInPanel, focusPanel, onTranscript, askScreen, askClipboard, usage, stop, stopSpeaking, newConversation, listening, current, expecting, report };

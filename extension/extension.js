@@ -13,6 +13,8 @@ const claudeAccountCheck = require('./claude-account');
 const update = require('./update');
 const install = require('./install');
 const net = require('./net');
+const claudeModel = require('./model');
+const start = require('./start');
 const fs = require('fs');
 const path = require('path');
 
@@ -103,6 +105,12 @@ Object.assign(T.uz, {
   as_not_front: "Boshqa oyna oldinda edi — Claude'ga yuborilmadi. Matn nusxalandi: MOOPI oynasida Claude'ga qo'ying (Ctrl+V / Cmd+V).",
   quick_sent: "Topshiriq Claude paneliga yuborildi — natija tayyor/ papkasiga tushadi va o'zi ochiladi.",
   watch_ask: "Yangi fayl: {f} — MOOPI o'qib, nima muhimligini aytsinmi?", watch_yes: "Ha, o'qi",
+  model_light: "Claude hozir {m} modelida ishlayapti — bu eng yengil model: hujjat, reja va tahlilda sifati pastroq. Kuchli modelga o'tish uchun «Model tanlash»ni bosing va Opus'ni (yoki Sonnet'ni) tanlang.",
+  model_pick: "Model tanlash", model_stay: "Shu modelda qolaman", model_tip: "Claude paneli: {m}", model_tip_light: "Claude paneli eng yengil modelda: {m}. Almashtirish: panelda /model deb yozing.",
+  as_model_sent: "Modellar ro'yxati Claude panelida ochildi — Opus'ni tanlang.",
+  as_time_left: "Yana {s} soniya — keyin yozuv o'zi yuboriladi",
+  as_limit: "{n} daqiqa to'ldi: yozuv to'xtatildi, aytganlaringiz Claude'ga yuborilmoqda. Davom etish uchun mikrofonni yana bosing.",
+  dictate_limit: "{n} daqiqa to'ldi: yozuv to'xtatildi, aytganlaringiz matnga aylantirilmoqda.",
 });
 Object.assign(T.ru, {
   as_ready: "Готов. Говорите или пишите.", as_listening: "Слушаю… нажмите ещё раз, чтобы остановить", as_thinking: "Думаю…",
@@ -127,6 +135,12 @@ Object.assign(T.ru, {
   as_not_front: "Впереди было другое окно — в Claude не отправлено. Текст скопирован: вставьте его в Claude в окне MOOPI (Ctrl+V / Cmd+V).",
   quick_sent: "Задание отправлено в панель Claude — результат появится в tayyor/ и откроется сам.",
   watch_ask: "Новый файл: {f} — MOOPI прочитать и сказать главное?", watch_yes: "Да, прочитай",
+  model_light: "Claude сейчас работает на модели {m} — это самая лёгкая модель: документы, планы и анализ у неё слабее. Чтобы перейти на сильную, нажмите «Выбрать модель» и выберите Opus (или Sonnet).",
+  model_pick: "Выбрать модель", model_stay: "Останусь на этой", model_tip: "Панель Claude: {m}", model_tip_light: "Панель Claude работает на самой лёгкой модели: {m}. Сменить: напишите в панели /model.",
+  as_model_sent: "Список моделей открыт в панели Claude — выберите Opus.",
+  as_time_left: "Ещё {s} с — потом запись отправится сама",
+  as_limit: "Прошло {n} минут: запись остановлена, сказанное отправляется Claude. Чтобы продолжить, нажмите на микрофон ещё раз.",
+  dictate_limit: "Прошло {n} минут: запись остановлена, сказанное превращается в текст.",
 });
 function lang() { return vscode.workspace.getConfiguration('moopi').get('language', 'uz') === 'ru' ? 'ru' : 'uz'; }
 function t(key) { return (T[lang()] && T[lang()][key]) || T.uz[key] || key; }
@@ -470,7 +484,10 @@ function startVoiceWatch(context, api) {
       if (!name || !name.endsWith('.jsonl')) return;
       syncTranscript(context, api, path.join(dir, name));
       const ctx = assistantContext(context, api);
-      for (const turn of turnsIn(readNewLines(path.join(dir, name)))) {
+      const lines = readNewLines(path.join(dir, name));
+      const served = claudeModel.lastModel(lines);
+      if (served) noteModel(context, api, served);
+      for (const turn of turnsIn(lines)) {
         const spoken = assistant.onTranscript(ctx, turn);
         if (turn.role === 'assistant' && !spoken && voice.on) speak(context, api, turn.text);
       }
@@ -518,6 +535,61 @@ function setVoice(context, on) {
   if (!on && voice.player) { try { voice.player.stop(); } catch (e) {} }
   vscode.window.setStatusBarMessage(t(on ? 'voice_on' : 'voice_off'), 4000);
   vscode.window.showInformationMessage(t(on ? 'voice_on' : 'voice_off'));
+}
+
+/** Which model Claude's panel answers with (model.js): shown in the status bar beside "Claude"; while it is
+ *  the lightest one, said once a day with a button to Claude's own model list. MOOPI Desktop never sets it. */
+const modelState = { served: '', selected: '', last: '', bar: null, looked: false };
+function modelNow() { return claudeModel.current(modelState); }
+function showModel() {
+  const bar = modelState.bar; if (!bar) return;
+  const { name, light } = modelNow();
+  bar.text = (light ? '$(warning) ' : '$(comment-discussion) ') + 'Claude' + (name ? ' · ' + name : '');
+  bar.tooltip = name ? t(light ? 'model_tip_light' : 'model_tip').replace('{m}', name) + '\n' + t('claude_toggle') : t('claude_toggle');
+  bar.backgroundColor = light ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
+}
+async function warnLightModel(context, api) {
+  const { name, light } = modelNow();
+  if (!claudeModel.shouldWarn({ light, warnedAt: context.globalState.get('moopi.modelWarnedAt'), off: context.globalState.get('moopi.modelWarnOff') })) return;
+  await context.globalState.update('moopi.modelWarnedAt', Date.now());
+  const pick = await vscode.window.showWarningMessage(t('model_light').replace('{m}', name), t('model_pick'), t('model_stay'));
+  if (pick === t('model_pick')) {
+    await assistant.slash(assistantContext(context, api), '/model', 'as_model_sent');
+    // The person is choosing now: the bar follows the choice without waiting for the next answer.
+    for (const ms of [8000, 20000, 45000, 90000]) setTimeout(() => lookAtModel(context, api), ms);
+  } else if (pick === t('model_stay')) await context.globalState.update('moopi.modelWarnOff', true);
+}
+/** An answer came, written by [model]. */
+function noteModel(context, api, model) {
+  if (model === modelState.served) return;
+  modelState.served = model;
+  // A stronger model answering again: the person may be reminded anew should the light one come back.
+  if (!claudeModel.isLight(model) && context.globalState.get('moopi.modelWarnOff')) context.globalState.update('moopi.modelWarnOff', undefined);
+  showModel(); sendState(context, api);
+  pingedAt = 0; ping(context, api).catch(() => {}); // the owner's Platforma shows which model each installation is on
+  warnLightModel(context, api).catch((e) => noteError('model', e));
+}
+/** At start, and when the window comes to the front: the model chosen for new conversations, and the one that
+ *  answered last in the newest conversation of ~/MOOPI. */
+function lookAtModel(context, api) {
+  try {
+    const selected = claudeModel.selectedModel();
+    // A new choice in Claude's own list: what answered before it says nothing about the next answer.
+    if (selected !== modelState.selected) { if (modelState.looked) modelState.served = ''; modelState.selected = selected; }
+    modelState.looked = true;
+    const dir = transcriptDir();
+    if (dir && !modelState.last) {
+      let newest = null;
+      for (const n of fs.readdirSync(dir)) {
+        if (!n.endsWith('.jsonl')) continue;
+        const at = fs.statSync(path.join(dir, n)).mtimeMs;
+        if (!newest || at > newest.at) newest = { file: path.join(dir, n), at };
+      }
+      if (newest) modelState.last = claudeModel.lastModel(tailOf(newest.file, 512 * 1024).split('\n'));
+    }
+  } catch (e) { /* no transcripts yet, or no settings file: nothing to show */ }
+  showModel();
+  if (claudeIsReady()) warnLightModel(context, api).catch((e) => noteError('model', e));
 }
 
 /** A notification of the operating system (the window may be behind others). */
@@ -796,9 +868,7 @@ async function prepareWorkspace(context, api) {
     for (const sub of SYNC_FOLDERS) fs.mkdirSync(path.join(WORKSPACE_DIR, sub), { recursive: true });
     const code = (api.me && api.me.language) || lang();
     const tz = (api.me && api.me.timezone) || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Tashkent';
-    writeIfChanged(path.join(WORKSPACE_DIR, 'CLAUDE.md'),
-      bundled('CLAUDE.md').replace(/\{language\}/g, code === 'ru' ? 'rus tili' : "o'zbek tili (lotin)").replace(/\{timezone\}/g, tz)
-        .replace(/\{subscription\}/g, await subscriptionNote(api)));
+    await writeClaudeMd(context, api);
     fs.mkdirSync(path.join(WORKSPACE_DIR, memory.DIR_NAME), { recursive: true });
     writeLocalSettings(context);
     const time = (api.me && api.me.briefing_time) || '07:00';
@@ -821,6 +891,65 @@ async function prepareWorkspace(context, api) {
   vscode.window.setStatusBarMessage(t('workspace_opening'), 5000);
   await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(WORKSPACE_DIR), { forceNewWindow: false });
   return false; // the window reloads with the folder; activate() runs again
+}
+
+/** ~/MOOPI/CLAUDE.md, MOOPI's page for Claude Code: the bundled rules in the person's language and, for the
+ *  signed-in account, MOOPI's standing rules and the ready picture of the user (start.js) — what MOOPI last
+ *  gave, kept in a file of the extension's own. Written again whenever any of it changes. */
+function startFile(context) { return path.join(context.globalStorageUri.fsPath, 'start.json'); }
+async function writeClaudeMd(context, api) {
+  const code = (api.me && api.me.language) || lang();
+  const tz = (api.me && api.me.timezone) || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Tashkent';
+  const template = fs.readFileSync(path.join(context.extensionUri.fsPath, 'workspace', 'CLAUDE.md'), 'utf8');
+  writeIfChanged(path.join(WORKSPACE_DIR, 'CLAUDE.md'), start.compose(template, {
+    language: code === 'ru' ? 'rus tili' : "o'zbek tili (lotin)", timezone: tz, subscription: await subscriptionNote(api),
+    start: api.token && api.me ? start.load(startFile(context), api.me.id) : null }));
+}
+/** MOOPI is asked for the rules and the picture: at start, every five minutes, when the window comes to the
+ *  front, after a sign-in and a little after the memory folder changed. A failure leaves the last answer in
+ *  place (the connection being away is not an error); a server that does not give it yet is not asked about. */
+let startAskedAt = 0, startBusy = false, startFailedAt = 0, startReported = false;
+const START_BACK_OFF_MS = 30 * 60000;
+async function refreshStart(context, api, force) {
+  if (!api.token || !api.me || startBusy) return;
+  if (!force && Date.now() - startAskedAt < 60000) return;
+  if (Date.now() - startFailedAt < START_BACK_OFF_MS) return; // a server fault: not asked again for half an hour
+  startAskedAt = Date.now(); startBusy = true;
+  // Whose answer this will be: the window may be another account's, or nobody's, by the time it comes.
+  const who = api.me.id, token = api.token;
+  try {
+    const got = await start.ask(api);
+    if (!api.me || api.me.id !== who || api.token !== token) return; // not this account's any more: dropped
+    if (!got) return;
+    start.save(startFile(context), who, got);
+    await writeClaudeMd(context, api);
+  } catch (e) {
+    // The connection being away is nothing; a fault of the server is reported once in a run, not every five minutes.
+    if (!net.offline(e)) startFailedAt = Date.now();
+    if (net.offline(e) || !startReported) { startReported = startReported || !net.offline(e); noteError('start', e); }
+    else console.warn('[moopi] start:', net.describe(e));
+  } finally { startBusy = false; }
+}
+function startStart(context, api) {
+  const every = setInterval(() => refreshStart(context, api, true), 5 * 60000);
+  let after = null;
+  const afterMemory = () => { clearTimeout(after); after = setTimeout(() => refreshStart(context, api, true), 10000); };
+  const folder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
+  if (folder) {
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, memory.DIR_NAME + '/**'));
+    watcher.onDidCreate(afterMemory); watcher.onDidChange(afterMemory); watcher.onDidDelete(afterMemory);
+    context.subscriptions.push(watcher);
+  }
+  context.subscriptions.push({ dispose: () => { clearInterval(every); clearTimeout(after); } },
+    vscode.window.onDidChangeWindowState((st) => { if (st.focused) refreshStart(context, api, false); }),
+    api.onChange(() => {
+      // Signed out: the picture of that account leaves the computer. Either way the page is written anew at
+      // once — it carries a picture only for the account that is signed in now — and MOOPI is asked again.
+      if (!api.token) start.forget(startFile(context));
+      writeClaudeMd(context, api).catch((e) => noteError('claudeMd', e));
+      if (api.token) { startFailedAt = 0; setTimeout(() => refreshStart(context, api, true), 4000); }
+    }));
+  setTimeout(() => refreshStart(context, api, true), 5000);
 }
 
 /** A person on a Claude subscription (own billing, no key in MOOPI): MOOPI's server neither learns from their
@@ -1065,7 +1194,8 @@ function introNeeded(api) {
 }
 function sendState(context, api) {
   pushToApp({ moopi: 'state', platform: process.platform, arch: process.arch, appVersion: vscode.version,
-    extVersion: context.extension.packageJSON.version, claudeVersion: claudeVersion(), claudeState: (claudeIsReady(), claudeState), claudeAccount, introNeeded: introNeeded(api), voice: !!voice.on,
+    extVersion: context.extension.packageJSON.version, claudeVersion: claudeVersion(), claudeState: (claudeIsReady(), claudeState), claudeAccount,
+    claudeModel: modelNow().model, claudeModelName: modelNow().name, claudeModelLight: modelNow().light, introNeeded: introNeeded(api), voice: !!voice.on,
     voiceAway: context.globalState.get('moopi.voiceAway') !== false, voiceShort: context.globalState.get('moopi.voiceShort') !== false,
     assistantVoice: context.globalState.get('moopi.assistantVoice') !== false, brain: claudeIsReady(),
     launchAtLogin: !!context.globalState.get('moopi.launchAtLogin'), hotkey: String(context.globalState.get('moopi.hotkey') || ''),
@@ -1202,7 +1332,7 @@ async function checkUpdate(context, api, manual, atStart) {
 
 /** "Gapirib yozish": the microphone (macOS: MOOPI's own recorder; Windows: the system's MCI through PowerShell —
  *  nothing to install), MOOPI's speech-to-text (ElevenLabs, Uzbek and Russian), the text onto the clipboard and
- *  Claude's input focused — one Ctrl+V. Tap to start, tap again to stop; two minutes at most. */
+ *  Claude's input focused — one Ctrl+V. Tap to start, tap again to stop; ten minutes at most, as the bar. */
 const dictation = { state: 'idle', rec: null, last: '', timer: null };
 async function transcribeFile(api, file) {
   const form = new FormData();
@@ -1217,18 +1347,28 @@ async function toggleDictation(context, api) {
   if (dictation.state === 'recording') return finishDictation(context, api);
   if (dictation.state !== 'idle') return;
   try {
-    dictation.rec = platform.startRecording(context.extensionPath, 120);
+    dictation.rec = platform.startRecording(context.extensionPath, platform.MAX_RECORD_SECONDS);
     dictation.state = 'recording'; sendState(context, api);
     vscode.window.setStatusBarMessage(t('dictate_recording'), 8000);
-    dictation.timer = setTimeout(() => finishDictation(context, api).catch(() => {}), 121000);
+    // The limit is counted from the moment the recorder records (or, should it never say so, ten seconds on).
+    const rec = dictation.rec;
+    const arm = () => {
+      if (dictation.rec !== rec || dictation.timer) return;
+      dictation.timer = setTimeout(() => {
+        vscode.window.showInformationMessage(t('dictate_limit').replace('{n}', String(Math.round(platform.MAX_RECORD_SECONDS / 60))));
+        finishDictation(context, api).catch(() => {});
+      }, platform.MAX_RECORD_SECONDS * 1000);
+    };
+    rec.ready.then(arm); setTimeout(arm, 10000);
   } catch (e) { dictation.state = 'idle'; reportError(context, api, 'dictate', e); vscode.window.showWarningMessage(t('dictate_failed') + ': ' + ((e && e.message) || e)); }
 }
 async function finishDictation(context, api) {
   const rec = dictation.rec; if (!rec) return;
-  clearTimeout(dictation.timer); dictation.rec = null;
+  clearTimeout(dictation.timer); dictation.timer = null; dictation.rec = null;
   dictation.state = 'working'; sendState(context, api);
   try {
     const { file } = await rec.stop();
+    platform.warmRecorder(); // Windows: the helper for the next recording, if this run has none
     const text = await transcribeFile(api, file);
     try { fs.unlinkSync(file); } catch (e) {}
     if (!text) throw new Error('empty transcript');
@@ -1296,7 +1436,8 @@ async function ping(context, api, error) {
   pingedAt = Date.now();
   try {
     await api.post('/desktop/ping', { client_id: clientId(context), platform: process.platform, arch: process.arch, app_version: vscode.version,
-      extension_version: context.extension.packageJSON.version, claude_version: claudeVersion(), error: error ? String(error).slice(0, 2000) : null });
+      extension_version: context.extension.packageJSON.version, claude_version: claudeVersion(), claude_model: modelNow().model.slice(0, 64),
+      error: error ? String(error).slice(0, 2000) : null });
   } catch (e) { noteError('ping', e); }
 }
 
@@ -1497,6 +1638,7 @@ function activate(context) {
   const claudeBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 200);
   claudeBar.text = '$(comment-discussion) Claude'; claudeBar.tooltip = t('claude_toggle'); claudeBar.command = 'moopi.toggleClaude'; claudeBar.show();
   context.subscriptions.push(claudeBar);
+  modelState.bar = claudeBar;
   const showStatus = () => { status.text = api.me ? `$(account) MOOPI · ${api.me.name || api.me.email || ''}` : '$(account) MOOPI'; status.show(); };
   context.subscriptions.push(api.onChange(() => { showStatus(); refreshAll(); }));
   assistant.init(() => assistantContext(context, api), context);
@@ -1544,8 +1686,11 @@ function activate(context) {
     if (!(await prepareWorkspace(context, api))) return; // the window reloads with ~/MOOPI open
     setTimeout(() => offerToRemoveSiteCopy(context).catch((e) => noteError('siteCopy', e)), 12000);
     startMemory(context, api).catch((e) => noteError('memory', e));
+    startStart(context, api);
     startMorning(context, api);
     startClaudeAccount(context, api);
+    setTimeout(() => lookAtModel(context, api), 15000);
+    context.subscriptions.push(vscode.window.onDidChangeWindowState((st) => { if (st.focused) lookAtModel(context, api); }));
     try { await vscode.commands.executeCommand('workbench.action.closeSidebar'); } catch (e) {}
     openApp(context, api);
     try { await vscode.commands.executeCommand('workbench.action.joinAllGroups'); } catch (e) {} // an empty group left by an older version
@@ -1555,7 +1700,13 @@ function activate(context) {
     setTimeout(() => checkUpdate(context, api, false, true), 20000);
     watch.start(context, assistantContext(context, api));
     armHotkey(context, api);
-    context.subscriptions.push({ dispose: () => { watch.stop(); if (hotkeyHelper) hotkeyHelper.stop(); } });
+    // Windows: the recorder is made ready once the window has come up, so a recording starts at the tap. One
+    // that failed here with this version is not tried again: recordings then go the old way.
+    const version = String(context.extension.packageJSON.version || '');
+    platform.configureWarm({ failedBefore: context.globalState.get('moopi.warmRecorderFailed') === version,
+      onFailed: () => { context.globalState.update('moopi.warmRecorderFailed', version); } });
+    setTimeout(() => platform.warmRecorder(), 8000);
+    context.subscriptions.push({ dispose: () => { watch.stop(); if (hotkeyHelper) hotkeyHelper.stop(); platform.stopWarmRecorder(); } });
     setTimeout(() => speakBriefing(context, api), 12000);
     context.subscriptions.push(api.onChange(() => { if (api.token) setTimeout(() => speakBriefing(context, api), 5000); }));
     const updates = setInterval(() => checkUpdate(context, api, false), 6 * 3600 * 1000);
@@ -1587,6 +1738,6 @@ function activate(context) {
   context.subscriptions.push({ dispose: () => { clearInterval(timer); clearInterval(watchTimer); } });
 }
 function deactivate() {}
-module.exports = { activate, deactivate, _test: { giveFile, checkUpdate, uploadToMoopi, wantsSync, temporaryName, prepareWorkspace, subscriptionNote, writeLocalSettings, parseTurn, morningCheck,
+module.exports = { activate, deactivate, _test: { writeClaudeMd, refreshStart, startFile, noteModel, lookAtModel, modelState, ping, giveFile, checkUpdate, uploadToMoopi, wantsSync, temporaryName, prepareWorkspace, subscriptionNote, writeLocalSettings, parseTurn, morningCheck,
   // errors and reports (test/errors.test.js)
   noteError, reportError, sendLogs, takeHeldLogs, logReports, ownErrors, setErrorApi: (api, version) => { errorApi = api; errorExt = version || ''; } } };

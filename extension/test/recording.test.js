@@ -91,7 +91,144 @@ test('Windows: a real recording comes back with its size and seconds', async () 
   win.clock = 1000 + 1200; win.child.stdout.emit('data', 'ready\r\n');
   fs.writeFileSync(rec.file, Buffer.alloc(96000)); files.push(rec.file);
   win.child.stdout.emit('data', 'ok 3s\r\n');
-  assert.deepStrictEqual(await win.stopAfter(rec, 4300), { file: rec.file, size: 96000, seconds: 3 });
+  assert.deepStrictEqual(await win.stopAfter(rec, 4300), { file: rec.file, size: 96000, seconds: 3, readyMs: 1200, how: 'script' });
+});
+
+// ---------- Windows: the recorder kept ready (0.9.16) ----------
+// One person, 02.12.2026: each recording needed 6–9 s to start (PowerShell and its bridge to the sound system,
+// built anew every time), and the beginning of every recording fell into them.
+/** The kept-ready helper as the test steers it: what it was told on its input, and its own lines. */
+function fakeHelper() {
+  const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+  child.told = []; child.killed = false;
+  child.stdin = new EventEmitter(); child.stdin.write = (text) => { child.told.push(text.trim()); return true; };
+  child.kill = () => { child.killed = true; child.emit('exit', 0); };
+  child.says = (line) => child.stdout.emit('data', line + '\r\n');
+  return child;
+}
+test('Windows: the helper builds its bridge once, answers a ping, and records on "rec <id> <max>" the way the one-time script does', () => {
+  const ps = platform.WARM_PS;
+  const addType = ps.indexOf('Add-Type'), warm = ps.indexOf("Say 'warm'"), loop = ps.indexOf('while ($true)'), read = ps.indexOf('[Console]::In.ReadLine()'),
+    end = ps.indexOf('if ($line -eq $null) { break }'), pong = ps.indexOf("Say 'pong'"), record = ps.indexOf("'record rec'"), ready = ps.indexOf('Say ("ready "'),
+    wait = ps.indexOf('Test-Path $Stop'), save = ps.indexOf('save rec'), close = ps.lastIndexOf("'close rec'"), ok = ps.indexOf('Say ("ok "');
+  assert.ok(addType > 0 && warm > addType && loop > warm && read > loop && end > read && pong > end, 'the bridge once, then the lines');
+  assert.ok(record > pong && ready > record && wait > ready && save > wait && close > save && ok > close, 'record → ready → wait → save → close → ok');
+  assert.match(ps, /-notmatch '\^\[A-Za-z0-9-\]\+\$'/); // an id is a file name: letters, digits and dashes only
+  // The same recording as the one-time script: 16 kHz, 16 bit, one channel.
+  const format = /set rec time format ms bitspersample 16 channels 1 samplespersec 16000 bytespersec 32000 alignment 2/;
+  assert.match(ps, format); assert.match(platform.RECORD_PS, format);
+});
+
+test('Windows: a helper is used only once it said "warm" and answered the ping; until then a recording goes the old way', async () => {
+  platform.stopWarmRecorder();
+  const sys = fakeSystem('win32'), helper = fakeHelper();
+  const w = platform.warmRecorder({ plat: 'win32', spawn: (cmd, args) => { helper.spawned = [cmd, args]; return helper; } });
+  assert.strictEqual(helper.spawned[0], 'powershell');
+  assert.ok(helper.spawned[1].includes('-Dir'));
+  assert.strictEqual(platform.warmRecorder({ plat: 'win32', spawn: () => { throw new Error('a second helper'); } }), w); // one helper
+  assert.strictEqual(platform.warmRecorder({ plat: 'darwin' }), null); // the Mac recorder starts at once: no helper
+
+  let rec = platform.startRecording('/ext', 600, sys.io); // not warm yet: the one-time script
+  assert.strictEqual(rec.how, 'script');
+  assert.match(sys.spawned[1].join(' '), /-Max 600/);
+  sys.child.stdout.emit('data', 'ready\r\n');
+  await assert.rejects(sys.stopAfter(rec, 900), (e) => e.code === 'short'); // let go of this one
+
+  helper.says('warm');
+  assert.deepStrictEqual(helper.told, ['ping']);
+  rec = platform.startRecording('/ext', 600, sys.io); // said "warm", has not answered yet: still the old way
+  assert.strictEqual(rec.how, 'script');
+  sys.child.stdout.emit('data', 'ready\r\n');
+  await assert.rejects(sys.stopAfter(rec, 900), (e) => e.code === 'short'); // let go of this one
+
+  helper.says('pong');
+  sys.spawned = null; sys.clock = 1000;
+  rec = platform.startRecording('/ext', 600, sys.io);
+  files.push(rec.file);
+  assert.strictEqual(rec.how, 'warm');
+  assert.strictEqual(sys.spawned, null); // no new PowerShell for this recording
+  const id = require('path').basename(rec.file, '.wav');
+  assert.deepStrictEqual(helper.told, ['ping', `rec ${id} 600`]);
+  assert.strictEqual(rec.isReady(), false);
+  sys.clock = 1000 + 180; helper.says('ready some-other-recording'); // a line about another recording is not this one's
+  assert.strictEqual(rec.isReady(), false);
+  helper.says('ready ' + id);
+  assert.strictEqual(rec.isReady(), true);
+  fs.writeFileSync(rec.file, Buffer.alloc(320000));
+  sys.clock = 1000 + 10180;
+  const done = rec.stop();
+  helper.says(`ok ${id} 10s`);
+  assert.deepStrictEqual(await done, { file: rec.file, size: 320000, seconds: 10, readyMs: 180, how: 'warm' });
+  // Free again: the next recording is the helper's too.
+  const next = platform.startRecording('/ext', 600, sys.io);
+  assert.strictEqual(next.how, 'warm');
+  const nextId = require('path').basename(next.file, '.wav');
+  const ended = next.stop(); helper.says(`ok ${nextId} 0s`);
+  await assert.rejects(ended, (e) => e.code === 'short');
+  platform.stopWarmRecorder();
+  assert.strictEqual(helper.killed, true);
+});
+
+test('Windows: a helper that gives no sound, does not answer or is gone is let go — this run records the old way again', async () => {
+  // No sound from it: reported with "kept-ready recorder", and the next recording is the one-time script's.
+  platform.stopWarmRecorder();
+  let sys = fakeSystem('win32'), helper = fakeHelper();
+  platform.warmRecorder({ plat: 'win32', spawn: () => helper });
+  helper.says('warm'); helper.says('pong');
+  let rec = platform.startRecording('/ext', 600, sys.io);
+  let id = require('path').basename(rec.file, '.wav');
+  sys.clock = 1000 + 200; helper.says('ready ' + id);
+  sys.clock = 1000 + 5000;
+  let done = rec.stop(); helper.says(`ok ${id} 4s`);
+  let told = 0; platform.configureWarm({ onFailed: () => { told += 1; } }); // the extension keeps it: not tried again with this version
+  await assert.rejects(done, (e) => e.code === undefined && /^no audio \(5000 ms after the tap, recorder ready after 200 ms, 0 bytes, kept-ready recorder\)$/.test(e.message));
+  assert.strictEqual(helper.killed, true);
+  assert.strictEqual(told, 1);
+  assert.strictEqual(platform.warmRecorder({ plat: 'win32', spawn: () => { throw new Error('not again in this run'); } }), null);
+  assert.strictEqual(platform.startRecording('/ext', 600, sys.io).how, 'script');
+  platform._resetWarm();
+
+  // The sound system refused: its words come along, as with the script.
+  sys = fakeSystem('win32'); helper = fakeHelper();
+  platform.warmRecorder({ plat: 'win32', spawn: () => helper });
+  helper.says('warm'); helper.says('pong');
+  rec = platform.startRecording('/ext', 600, sys.io);
+  id = require('path').basename(rec.file, '.wav');
+  helper.says(`failed ${id} record failed: 263`);
+  sys.clock = 1000 + 6000;
+  await assert.rejects(rec.stop(), (e) => /^no audio: record failed: 263 \(6000 ms after the tap, recorder not ready, 0 bytes, kept-ready recorder\)$/.test(e.message));
+  // …and the helper stays: a microphone unplugged once must not send every later recording the slow way.
+  assert.strictEqual(helper.killed, false);
+  assert.strictEqual(platform.startRecording('/ext', 600, sys.io).how, 'warm');
+  platform._resetWarm();
+
+  // It never answers the stop: not waited for for ever.
+  sys = fakeSystem('win32'); helper = fakeHelper();
+  platform.warmRecorder({ plat: 'win32', spawn: () => helper });
+  helper.says('warm'); helper.says('pong');
+  rec = platform.startRecording('/ext', 600, { ...sys.io, answerMs: 20 });
+  id = require('path').basename(rec.file, '.wav');
+  helper.says('ready ' + id);
+  fs.writeFileSync(rec.file, Buffer.alloc(64000)); files.push(rec.file); // half written: not taken for a recording
+  sys.clock = 1000 + 2000;
+  await assert.rejects(rec.stop(), (e) => /^no audio: the recorder did not answer \(2000 ms after the tap, recorder ready after 0 ms, 64000 bytes, kept-ready recorder\)$/.test(e.message));
+  assert.strictEqual(helper.killed, true);
+  platform._resetWarm();
+
+  // It is gone while recording (its window closed, the process ended).
+  sys = fakeSystem('win32'); helper = fakeHelper();
+  platform.warmRecorder({ plat: 'win32', spawn: () => helper });
+  helper.says('warm'); helper.says('pong');
+  rec = platform.startRecording('/ext', 600, sys.io);
+  helper.emit('exit', 1);
+  sys.clock = 1000 + 6000;
+  await assert.rejects(rec.stop(), (e) => /^no audio: the recorder stopped /.test(e.message));
+  platform._resetWarm();
+
+  // Failed here before with this version: no helper at all.
+  platform.configureWarm({ failedBefore: true });
+  assert.strictEqual(platform.warmRecorder({ plat: 'win32', spawn: () => { throw new Error('not tried again'); } }), null);
+  platform._resetWarm();
 });
 
 test('a recorder that ran and gave no sound is a fault: "no audio", no code — it is reported', async () => {
@@ -150,15 +287,93 @@ test('the bar says "the microphone is starting" until the recorder records, then
   await assistant.talk(ctx); // let go of it
 });
 
-test('a recorder that never says "ready" is taken as listening after four seconds — the bar is not stuck', async (t) => {
+test('a recorder that never says "ready" is taken as listening after ten seconds — the bar is not stuck, and does not say it too soon', async (t) => {
+  // Four seconds until 0.9.16: less than one person's recorder needed (6–9 s), so "listening" came over lost words.
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const rec = fakeRecording(async () => { const e = new Error('short'); e.code = 'short'; throw e; });
   platform.startRecording = () => rec;
   await assistant.talk(ctx);
   assert.match(status.text, /as_mic_starting/);
-  t.mock.timers.tick(4000);
+  t.mock.timers.tick(9000);
+  assert.match(status.text, /as_mic_starting/);
+  t.mock.timers.tick(1000);
   assert.match(status.text, /as_listening_short/);
   await assistant.talk(ctx);
+});
+
+test('ten minutes, counted in sight: the clock starts when the recorder records, and at the limit the recording is ended with a word why', async (t) => {
+  // One person, 02.12.2026: 10 of 16 recordings were cut at two minutes without a word, and what was said
+  // after it never reached Claude.
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  assert.strictEqual(platform.MAX_RECORD_SECONDS, 600);
+  const said = [], posted = [];
+  const realInfo = vscode.window.showInformationMessage;
+  vscode.window.showInformationMessage = (text) => { said.push(text); };
+  t.after(() => { vscode.window.showInformationMessage = realInfo; });
+  let stopped = 0, asked = null;
+  const rec = fakeRecording(async () => { stopped += 1; const e = new Error('short'); e.code = 'short'; throw e; });
+  platform.startRecording = (dir, max) => { asked = max; return rec; };
+  assistant._view({ webview: { postMessage: (m) => posted.push(m) }, show() {} });
+  t.after(() => assistant._view(null));
+  await assistant.talk(ctx);
+  assert.strictEqual(asked, 600);
+  assert.strictEqual(posted.at(-1).since, 0); // still starting: no clock
+  t.mock.timers.tick(3000);
+  rec.becomeReady(); await turn();
+  const began = posted.at(-1);
+  assert.strictEqual(began.state, 'listening');
+  assert.strictEqual(began.since, Date.now()); // from the moment it records, not from the tap
+  assert.deepStrictEqual([began.max, began.last], [600, 30]);
+  t.mock.timers.tick(75000);
+  assert.match(status.text, /as_listening_short 1:15$/);
+  t.mock.timers.tick(524000);
+  assert.strictEqual(stopped, 0); // 9:59
+  t.mock.timers.tick(1000); await turn();
+  assert.strictEqual(stopped, 1);
+  assert.deepStrictEqual(said, ['as_limit']);
+  assert.strictEqual(assistant.listening(), false);
+  // A recording ended by the person's own tap says nothing about a limit.
+  said.length = 0;
+  await assistant.talk(ctx); rec.becomeReady(); await turn();
+  await assistant.talk(ctx);
+  assert.deepStrictEqual(said, []);
+});
+
+test('while a recording runs the bar stays on it — an answer arriving meanwhile takes neither its clock nor its place', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const rec = fakeRecording(async () => { const e = new Error('short'); e.code = 'short'; throw e; });
+  platform.startRecording = () => rec;
+  await assistant.talk(ctx); t.mock.timers.tick(1000); rec.becomeReady(); await turn();
+  t.mock.timers.tick(20000);
+  assistant.stop(ctx); // another state is asked for (an answer to the question before has come, "stop" is pressed)
+  t.mock.timers.tick(5000);
+  assert.strictEqual(assistant.current(), 'listening');
+  assert.match(status.text, /as_listening_short 0:25$/);
+  await assistant.talk(ctx);
+  assert.strictEqual(assistant.listening(), false);
+});
+
+test('a recorder that ended by itself is finished with at once — the bar does not count over one that records no more', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  reported = [];
+  let stopped = 0, itEnded;
+  const rec = fakeRecording(async () => { stopped += 1; throw new Error('no audio: the recorder stopped (9000 ms after the tap, recorder ready after 200 ms, 0 bytes, kept-ready recorder)'); });
+  rec.ended = new Promise((resolve) => { itEnded = resolve; });
+  platform.startRecording = () => rec;
+  await assistant.talk(ctx); t.mock.timers.tick(1000); rec.becomeReady(); await turn();
+  t.mock.timers.tick(9000);
+  itEnded(true); await turn(); await turn();
+  assert.strictEqual(stopped, 1);
+  assert.strictEqual(assistant.listening(), false);
+  assert.strictEqual(reported.length, 1);
+  // Ended by the person's own tap: nothing more happens when the recorder then ends.
+  const next = fakeRecording(async () => { stopped += 1; const e = new Error('short'); e.code = 'short'; throw e; });
+  let nextEnded; next.ended = new Promise((resolve) => { nextEnded = resolve; });
+  platform.startRecording = () => next;
+  await assistant.talk(ctx); next.becomeReady(); await turn();
+  await assistant.talk(ctx);
+  nextEnded(false); await turn();
+  assert.strictEqual(stopped, 2);
 });
 
 test('tapped again before anything was recorded: "too short" in the bar, nothing reported to the owner', async (t) => {

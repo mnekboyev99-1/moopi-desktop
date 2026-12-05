@@ -4,6 +4,7 @@
   const vscode = acquireVsCodeApi();
   const root = document.getElementById('root');
   let T = {}, state = 'idle', caption = '', noteTimer = null;
+  let since = 0, max = 0, last = 0, clockTimer = null; // a recording: when it began, where it ends, the countdown's length
   root.innerHTML = `
     <canvas id="orb"></canvas>
     <div class="line">
@@ -30,14 +31,26 @@
     stopBtn.querySelector('span').textContent = T.as_stop || '';
     $('attachX').title = T.as_remove || '';
   }
+  const clock = (sec) => Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
   function show() {
-    cap.textContent = caption || (state === 'listening' ? T.as_listening : state === 'thinking' ? T.as_claude_thinking : state === 'speaking' ? T.as_reading : T.as_ready) || '';
-    cap.className = 'caption' + (state !== 'idle' ? ' on' : '');
+    let text = caption || (state === 'listening' ? T.as_listening : state === 'thinking' ? T.as_claude_thinking : state === 'speaking' ? T.as_reading : T.as_ready) || '';
+    let ending = false;
+    if (state === 'listening' && since) {
+      // The recording's time, and near its end what is left: nothing stops without a word.
+      const sec = Math.max(0, Math.floor((Date.now() - since) / 1000)), left = max - sec;
+      ending = max > 0 && left <= last;
+      text = ending ? (T.as_time_left || '').replace('{s}', String(Math.max(0, left))) : clock(sec) + ' · ' + text;
+    }
+    cap.textContent = text;
+    cap.className = 'caption' + (ending ? ' warn' : state !== 'idle' ? ' on' : '');
     stopBtn.hidden = state !== 'speaking';
   }
-  function setState(s, text) {
+  function setState(s, text, m) {
     clearTimeout(noteTimer); noteTimer = null;
     state = s; caption = text || '';
+    since = (s === 'listening' && m && m.since) || 0; max = (m && m.max) || 0; last = (m && m.last) || 0;
+    clearInterval(clockTimer); clockTimer = null;
+    if (since) clockTimer = setInterval(() => { if (!noteTimer) show(); }, 500);
     mic.classList.toggle('on', s === 'listening');
     mic.title = s === 'listening' ? T.as_tap_stop : T.as_tap_talk;
     show();
@@ -62,8 +75,8 @@
 
   window.addEventListener('message', (e) => {
     const m = e.data || {};
-    if (m.kind === 'init') { T = m.t || T; apply(); setState(m.state || 'idle', m.caption); }
-    else if (m.kind === 'state') setState(m.state, m.caption);
+    if (m.kind === 'init') { T = m.t || T; apply(); setState(m.state || 'idle', m.caption, m); }
+    else if (m.kind === 'state') setState(m.state, m.caption, m);
     else if (m.kind === 'note') note(m.text, m.level);
     else if (m.kind === 'image') { $('attachImg').src = m.uri || ''; $('attachImg').hidden = !m.uri; $('attachText').textContent = m.text; $('attach').hidden = false; input.focus(); }
     else if (m.kind === 'detach') $('attach').hidden = true;
