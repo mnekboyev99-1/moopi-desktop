@@ -180,20 +180,32 @@ function localSettings(current, hookUrl, token) {
 
 /** The folder sync for one signed-in account. */
 class MemorySync {
-  constructor({ root, api, store, log }) {
+  constructor({ root, api, store, log, onStuck }) {
     this.root = root; this.api = api; this.store = store; this.log = log || (() => {});
-    this.running = null; this.again = false; this.failedPaths = new Set();
+    this.onStuck = onStuck || (() => {}); // the person is told, once in a run, that the folder is another account's
+    this.running = null; this.again = false; this.failedPaths = new Set(); this.stuck = false;
   }
   state() { return this.store.get() || { user: null, files: {} }; }
   async save(s) { await this.store.set(s); }
-  /** A different account than the folder's: its copy is moved aside (kept, never deleted) and the new one starts fresh. */
+  /** A different account than the folder's: its copy is moved aside (kept, never deleted) and the new one starts
+   *  fresh. null when the folder could not be moved (0.9.17; Windows refuses while a file in it is open in
+   *  another program): then nothing is synced. Before, the sync went on with the other person's files still in
+   *  the folder — every one of them newer than MOOPI's copy would have gone up into the new account's memory,
+   *  over its own rules and profile (found 05.12.2026, before one person changed account on a computer; it had
+   *  not happened). The folder is moved whole or not at all — a folder half moved would read, to its own
+   *  account, as files deleted here. Tried again at every sync. */
   async forAccount(userId) {
     const s = this.state();
-    if (s.user === userId) return s;
+    if (s.user === userId) { this.stuck = false; return s; }
     if (s.user !== null && fs.existsSync(this.root) && Object.keys(readLocal(this.root)).length) {
       const aside = `${this.root}-${s.user}-${new Date().toISOString().slice(0, 10)}`;
-      try { fs.renameSync(this.root, fs.existsSync(aside) ? aside + '-' + Date.now() : aside); } catch (e) { this.log('memory: could not move the old folder aside', e); }
+      try { fs.renameSync(this.root, fs.existsSync(aside) ? aside + '-' + Date.now() : aside); }
+      catch (e) {
+        if (!this.stuck) { this.stuck = true; this.log("memory: could not move the other account's folder aside; nothing is synced", e); this.onStuck(); }
+        return null;
+      }
     }
+    this.stuck = false;
     const fresh = { user: userId, files: {} };
     await this.save(fresh);
     return fresh;
@@ -211,6 +223,7 @@ class MemorySync {
   async once() {
     if (!this.api.token || !this.api.me) return;
     const s = await this.forAccount(this.api.me.id);
+    if (!s) return; // the other account's files are still in the folder: two people's memories never meet
     fs.mkdirSync(this.root, { recursive: true });
     const listed = await this.api.get('/memory');
     const remote = {};

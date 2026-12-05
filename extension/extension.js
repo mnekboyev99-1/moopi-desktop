@@ -111,6 +111,7 @@ Object.assign(T.uz, {
   as_time_left: "Yana {s} soniya — keyin yozuv o'zi yuboriladi",
   as_limit: "{n} daqiqa to'ldi: yozuv to'xtatildi, aytganlaringiz Claude'ga yuborilmoqda. Davom etish uchun mikrofonni yana bosing.",
   dictate_limit: "{n} daqiqa to'ldi: yozuv to'xtatildi, aytganlaringiz matnga aylantirilmoqda.",
+  memory_other_account: "Bu kompyuterdagi xotira papkasi oldingi akkauntniki, uni chetga olib bo'lmadi (ichidagi fayl boshqa dasturda ochiq). Ikki kishining yozuvlari aralashmasligi uchun xotira hozircha sinxronlanmayapti. MOOPI Desktop'ni yopib, qayta oching.",
 });
 Object.assign(T.ru, {
   as_ready: "Готов. Говорите или пишите.", as_listening: "Слушаю… нажмите ещё раз, чтобы остановить", as_thinking: "Думаю…",
@@ -141,6 +142,7 @@ Object.assign(T.ru, {
   as_time_left: "Ещё {s} с — потом запись отправится сама",
   as_limit: "Прошло {n} минут: запись остановлена, сказанное отправляется Claude. Чтобы продолжить, нажмите на микрофон ещё раз.",
   dictate_limit: "Прошло {n} минут: запись остановлена, сказанное превращается в текст.",
+  memory_other_account: "Папка памяти на этом компьютере — от прежнего аккаунта, и отложить её не удалось (файл из неё открыт в другой программе). Чтобы записи двух людей не смешались, память пока не синхронизируется. Закройте MOOPI Desktop и откройте снова.",
 });
 function lang() { return vscode.workspace.getConfiguration('moopi').get('language', 'uz') === 'ru' ? 'ru' : 'uz'; }
 function t(key) { return (T[lang()] && T[lang()][key]) || T.uz[key] || key; }
@@ -999,7 +1001,8 @@ async function startMemory(context, api) {
   const root = path.join(WORKSPACE_DIR, memory.DIR_NAME);
   memorySync = new memory.MemorySync({ root, api,
     store: { get: () => context.globalState.get('moopi.memsync'), set: (v) => context.globalState.update('moopi.memsync', v) },
-    log: (where, e) => { if (e) reportError(context, api, where, e); else console.log('[moopi]', where); } });
+    log: (where, e) => { if (e) reportError(context, api, where, e); else console.log('[moopi]', where); },
+    onStuck: () => { vscode.window.showWarningMessage(t('memory_other_account')); } });
   const run = () => { if (api.token && api.me) memorySync.sync().catch((e) => reportError(context, api, 'memorySync', e)); };
   let timer = null;
   const soon = () => { clearTimeout(timer); timer = setTimeout(run, 2500); };

@@ -132,6 +132,57 @@ test("the folder and MOOPI's memory stay the same both ways, and nothing MOOPI k
   for (const n of aside) fs.rmSync(path.join(path.dirname(root), n), { recursive: true, force: true });
 });
 
+test("another account on the same computer: its folder is moved aside whole — and while it cannot be, nothing is synced", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moopi-two-'));
+  const root = path.join(dir, 'xotira');
+  const kept = store();
+  // the first person: their rules and a file of their own, both newer here than anything MOOPI has for the second
+  const first = fakeApi({ '/memories/saboqlar.md': '# Saboqlar\n\n- Birinchi odamning qoidasi\n', '/memories/mijozlar/akmal.md': '# Akmal\n' });
+  const theirs = new m.MemorySync({ root, api: first, store: kept });
+  await theirs.sync();
+  fs.writeFileSync(path.join(root, 'saboqlar.md'), '# Saboqlar\n\n- Birinchi odamning qoidasi\n- yana biri\n');
+  const second = fakeApi({ '/memories/saboqlar.md': '# Saboqlar\n\n- Ikkinchi odamning qoidasi\n' });
+  second.me = { id: 8 };
+  let told = 0; const logged = [];
+  const sync = new m.MemorySync({ root, api: second, store: kept, onStuck: () => { told += 1; }, log: (where) => logged.push(where) });
+  const asides = () => fs.readdirSync(dir).filter((n) => n.startsWith('xotira-7-'));
+  const rename = fs.renameSync;
+  try {
+    // the folder cannot be moved (Windows: a file in it is open in another program): no sync at all, said once
+    fs.renameSync = (from, to) => { if (from === root) { const e = new Error('EPERM: operation not permitted, rename'); e.code = 'EPERM'; throw e; } return rename(from, to); };
+    await sync.sync();
+    await sync.sync();
+    assert.deepStrictEqual(second.log, [], "nothing of the first person's went up into the second account");
+    assert.match(second.rows['/memories/saboqlar.md'].content, /Ikkinchi/);
+    assert.match(fs.readFileSync(path.join(root, 'saboqlar.md'), 'utf8'), /yana biri/, 'and nothing of theirs was overwritten here');
+    assert.ok(fs.existsSync(path.join(root, 'mijozlar', 'akmal.md')));
+    assert.strictEqual(kept.get().user, 7, "the folder is still known as the first account's");
+    assert.strictEqual(told, 1);
+    assert.strictEqual(logged.length, 1);
+    assert.deepStrictEqual(asides(), []);
+    // the first person back in on the folder that stayed: an ordinary sync, and nothing of theirs is deleted
+    const before = Object.keys(first.rows).length;
+    await theirs.sync();
+    assert.match(first.rows['/memories/saboqlar.md'].content, /yana biri/);
+    assert.strictEqual(Object.keys(first.rows).length, before);
+    assert.ok(!first.log.some((l) => l.startsWith('DELETE')));
+  } finally { fs.renameSync = rename; }
+  // it can be moved (the window was opened again): whole, under the first account's number; the second starts clean
+  await sync.sync();
+  assert.strictEqual(asides().length, 1);
+  const aside = path.join(dir, asides()[0]);
+  assert.match(fs.readFileSync(path.join(aside, 'saboqlar.md'), 'utf8'), /yana biri/);
+  assert.strictEqual(fs.readFileSync(path.join(aside, 'mijozlar', 'akmal.md'), 'utf8'), '# Akmal\n');
+  assert.match(fs.readFileSync(path.join(root, 'saboqlar.md'), 'utf8'), /Ikkinchi/);
+  assert.ok(!fs.existsSync(path.join(root, 'mijozlar', 'akmal.md')));
+  assert.ok(!second.rows['/memories/mijozlar/akmal.md'], "the first person's file is not in the second account");
+  assert.ok(!/Birinchi/.test(second.rows['/memories/saboqlar.md'].content));
+  assert.strictEqual(kept.get().user, 8);
+  assert.match(first.rows['/memories/saboqlar.md'].content, /Birinchi/, "and the first account's memory in MOOPI was not touched");
+  assert.strictEqual(told, 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('the Stop hook answers Claude Code on 127.0.0.1, with the token only', async () => {
   const projects = path.join(os.homedir(), '.claude', 'projects', 'moopi-hook-test');
   fs.mkdirSync(projects, { recursive: true });
