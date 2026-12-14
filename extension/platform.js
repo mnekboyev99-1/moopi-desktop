@@ -41,11 +41,15 @@ async function openLink(url) {
   await run(command[0], command[1]);
 }
 
-// ---------- the microphone: tap to start, tap to stop; ten minutes at most ----------
+// ---------- the microphone: Start records until Stop ----------
 // Two minutes until 0.9.16. One person, 02.12.2026, Windows, spoke in long thoughts: 10 of 16 recordings that
 // day were cut at the limit without a word, and what came after it never reached Claude ("I said it in my
-// last voice message, you did not put it in").
-const MAX_RECORD_SECONDS = 600;
+// last voice message, you did not put it in"). Ten minutes until 0.9.19: in the twelve days after, one of his
+// 391 recordings still ran into it (and five into the app's own five minutes), and the owner's word was
+// "Start is pressed, and it records until Stop is pressed" (14.12.2026). Nothing ends a recording now but
+// the person; the hour is only for a microphone left open and forgotten — the longest recording MOOPI's
+// speech-to-text takes in one piece — and what was said until then is sent, not lost.
+const MAX_RECORD_SECONDS = 3600;
 const RECORD_PS = `param([string]$Out, [string]$Stop, [int]$Max = 120)
 $code = @"
 using System; using System.Text; using System.Runtime.InteropServices;
@@ -104,7 +108,7 @@ while ($true) {
 }
 `;
 // A helper that has not finished a recording this long after "stop" is not answering; a tenth of the recording's
-// own length is added (it saves the whole file then: ten minutes are 19 MB).
+// own length is added (it saves the whole file then: ten minutes are 19 MB, an hour 115 MB).
 const WARM_ANSWER_MS = 8000;
 let warm = null, warmFailed = false, onWarmFailed = null;
 /** [failedBefore]: the helper once failed on this computer with this version — it is not tried again (the
@@ -260,6 +264,102 @@ function startRecording(extensionPath, maxSec, io = {}) {
     },
     cancel: () => { try { fs.writeFileSync(stopFile, 'stop'); } catch (e) {} },
   };
+}
+
+// ---------- a long recording goes up in pieces ----------
+// Windows records plain sound, 32 KB a second: an hour is 115 MB, and MOOPI takes 50 MB in one upload. A
+// recording above PIECE_ABOVE_BYTES (ten minutes on Windows — what went up whole before) is cut into pieces
+// of at most PIECE_SECONDS, each cut at the quietest moment of the half-minute before its limit, so that no
+// word is cut in two. The Mac's recording is compressed (an hour is 14 MB) and goes up whole.
+const PIECE_ABOVE_BYTES = 20 * 1024 * 1024;
+const PIECE_SECONDS = 8 * 60;
+const QUIET_WINDOW_SECONDS = 30;
+const QUIET_FRAME_MS = 100, QUIET_FRAMES = 3; // the cut falls in the middle of the quietest 0.3 s
+/** Where the sound lies in a WAV file: {rate, channels, bits, block, start, length}, or null when the file is
+ *  not plain 16-bit sound (then it is left whole). */
+function wavLayout(fd, size) {
+  const head = Buffer.alloc(12);
+  if (fs.readSync(fd, head, 0, 12, 0) < 12 || head.toString('ascii', 0, 4) !== 'RIFF' || head.toString('ascii', 8, 12) !== 'WAVE') return null;
+  let at = 12, fmt = null;
+  const chunk = Buffer.alloc(8);
+  while (at + 8 <= size) {
+    if (fs.readSync(fd, chunk, 0, 8, at) < 8) return null;
+    const id = chunk.toString('ascii', 0, 4), len = chunk.readUInt32LE(4);
+    if (id === 'fmt ') {
+      const f = Buffer.alloc(16);
+      if (len < 16 || fs.readSync(fd, f, 0, 16, at + 8) < 16) return null;
+      fmt = { tag: f.readUInt16LE(0), channels: f.readUInt16LE(2), rate: f.readUInt32LE(4), block: f.readUInt16LE(12), bits: f.readUInt16LE(14) };
+    } else if (id === 'data') {
+      if (!fmt || fmt.tag !== 1 || fmt.bits !== 16 || !fmt.block || !fmt.rate) return null;
+      const start = at + 8, length = Math.min(len || size - start, size - start);
+      return { rate: fmt.rate, channels: fmt.channels, bits: fmt.bits, block: fmt.block, start, length: length - (length % fmt.block) };
+    }
+    at += 8 + len + (len % 2);
+  }
+  return null;
+}
+function wavHeader(layout, length) {
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0, 'ascii'); h.writeUInt32LE(36 + length, 4); h.write('WAVE', 8, 'ascii'); h.write('fmt ', 12, 'ascii');
+  h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(layout.channels, 22); h.writeUInt32LE(layout.rate, 24);
+  h.writeUInt32LE(layout.rate * layout.block, 28); h.writeUInt16LE(layout.block, 32); h.writeUInt16LE(layout.bits, 34);
+  h.write('data', 36, 'ascii'); h.writeUInt32LE(length, 40);
+  return h;
+}
+/** The quietest moment in the sound between [from] and [to] (offsets into the sound, whole frames): where a
+ *  recording is cut. */
+function quietest(fd, layout, from, to) {
+  const frame = Math.max(layout.block, Math.round(layout.rate * QUIET_FRAME_MS / 1000) * layout.block);
+  const buf = Buffer.alloc(to - from);
+  const got = fs.readSync(fd, buf, 0, buf.length, layout.start + from);
+  const loud = [];
+  for (let at = 0; at + frame <= got; at += frame) {
+    let sum = 0;
+    for (let i = at; i < at + frame; i += layout.block) sum += Math.abs(buf.readInt16LE(i));
+    loud.push(sum);
+  }
+  if (loud.length < QUIET_FRAMES) return to;
+  let best = 0, least = Infinity;
+  for (let i = 0; i + QUIET_FRAMES <= loud.length; i++) {
+    let sum = 0; for (let k = 0; k < QUIET_FRAMES; k++) sum += loud[i + k];
+    if (sum <= least) { least = sum; best = i; } // the latest of equally quiet moments: the longest piece
+  }
+  return from + (best * frame) + Math.floor(QUIET_FRAMES / 2) * frame + frame / 2 - ((frame / 2) % layout.block);
+}
+/** [file] as the files to send: itself when it is small enough (or not plain sound), else pieces written
+ *  beside it — the caller deletes them. [limits] stands in for the sizes in tests. */
+function wavPieces(file, limits = {}) {
+  const above = limits.above || PIECE_ABOVE_BYTES, seconds = limits.seconds || PIECE_SECONDS, window = limits.window || QUIET_WINDOW_SECONDS;
+  let size = 0; try { size = fs.statSync(file).size; } catch (e) { return [file]; }
+  if (size <= above || !/\.wav$/i.test(file)) return [file];
+  const fd = fs.openSync(file, 'r');
+  try {
+    const layout = wavLayout(fd, size);
+    if (!layout) return [file];
+    const perSecond = layout.rate * layout.block;
+    const most = seconds * perSecond, look = Math.min(window * perSecond, Math.floor(most / 2 / layout.block) * layout.block);
+    const cuts = [0];
+    while (layout.length - cuts[cuts.length - 1] > most) {
+      const from = cuts[cuts.length - 1], limit = from + most;
+      cuts.push(Math.min(limit, Math.max(from + layout.block, quietest(fd, layout, limit - look, limit))));
+    }
+    cuts.push(layout.length);
+    if (cuts.length < 3) return [file];
+    const out = [], block = Buffer.alloc(1024 * 1024);
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      const name = file.replace(/\.wav$/i, `-${i + 1}.wav`), to = fs.openSync(name, 'w');
+      try {
+        fs.writeSync(to, wavHeader(layout, cuts[i + 1] - cuts[i]));
+        for (let at = cuts[i]; at < cuts[i + 1];) {
+          const n = fs.readSync(fd, block, 0, Math.min(block.length, cuts[i + 1] - at), layout.start + at);
+          if (n <= 0) break;
+          fs.writeSync(to, block, 0, n); at += n;
+        }
+      } finally { fs.closeSync(to); }
+      out.push(name);
+    }
+    return out;
+  } finally { fs.closeSync(fd); }
 }
 
 // ---------- the screen: the person marks a region (macOS: screencapture; Windows: Snip), a PNG comes back ----------
@@ -574,4 +674,4 @@ async function pressEnter() {
   throw new Error('typing: unsupported platform');
 }
 function openAccessibility() { if (MAC) cp.execFile('/usr/bin/open', ['x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'], () => {}); }
-module.exports = { WIN, MAC, openCommand, openLink, startRecording, recordingVerdict, RECORD_PS, WARM_PS, MAX_RECORD_SECONDS, warmRecorder, stopWarmRecorder, configureWarm, _resetWarm, screenshot, clipboardImage, copyImage, play, activateWindow, openPrivacy, openAccessibility, explorerMenu, startHotkey, parseHotkey, pasteAndEnter, pasteAndEnterPlain, pressEnter, pressEnterPlain, frontState, bringOwnToFront, ownApp, _setOwn, ps, run };
+module.exports = { WIN, MAC, openCommand, openLink, startRecording, recordingVerdict, wavPieces, RECORD_PS, WARM_PS, MAX_RECORD_SECONDS, warmRecorder, stopWarmRecorder, configureWarm, _resetWarm, screenshot, clipboardImage, copyImage, play, activateWindow, openPrivacy, openAccessibility, explorerMenu, startHotkey, parseHotkey, pasteAndEnter, pasteAndEnterPlain, pressEnter, pressEnterPlain, frontState, bringOwnToFront, ownApp, _setOwn, ps, run };

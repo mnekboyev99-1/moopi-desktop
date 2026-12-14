@@ -2,7 +2,7 @@
   "name": "moopi-desktop",
   "displayName": "MOOPI",
   "description": "MOOPI: Bugun, Tasdiqlar, Fayllar panellari, ovozli yordamchi — Claude Code bilan bir oynada.",
-  "version": "0.9.18",
+  "version": "0.9.19",
   "publisher": "moopi",
   "license": "UNLICENSED",
   "repository": {
@@ -17,7 +17,8 @@
   ],
   "activationEvents": [
     "onStartupFinished",
-    "onUri"
+    "onUri",
+    "onWebviewPanel:moopi.voiceChat"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -112,6 +113,10 @@
       {
         "command": "moopi.assistant",
         "title": "MOOPI: Yordamchi"
+      },
+      {
+        "command": "moopi.voiceChat",
+        "title": "MOOPI: Ovozli suhbat (katta oyna)"
       },
       {
         "command": "moopi.askScreen",
@@ -240,6 +245,11 @@
         "command": "moopi.voiceToggle",
         "key": "ctrl+alt+v",
         "mac": "ctrl+alt+v"
+      },
+      {
+        "command": "moopi.voiceChat",
+        "key": "ctrl+alt+o",
+        "mac": "ctrl+alt+o"
       }
     ]
   }

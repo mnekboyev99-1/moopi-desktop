@@ -14,11 +14,12 @@
       <span class="attach" id="attach" hidden><img id="attachImg" alt=""><span id="attachText"></span><button id="attachX" title="">×</button></span>
     </div>
     <div class="row">
-      <button class="mic" id="mic" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" stroke="none"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg></button>
+      <button class="mic" id="mic" title=""><svg class="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" stroke="none"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg><svg class="i-stop" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg></button>
       <div class="field" id="field"><input id="input" type="text" autocomplete="off" spellcheck="false"><button class="send" id="send" title="">↑</button></div>
       <button id="replay" class="tool" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg><span></span></button>
       <button id="screen" class="tool" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="13" rx="2"/><path d="M8 21h8"/></svg><span></span></button>
       <button id="clip" class="tool" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4V3h6v1"/></svg><span></span></button>
+      <button id="big" class="tool" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg><span></span></button>
       <button id="usage" class="tool" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 16a8 8 0 0 1 16 0"/><path d="M12 16l4-5"/><circle cx="12" cy="16" r="1.5" fill="currentColor" stroke="none"/></svg><span></span></button>
     </div>`;
   const $ = (id) => document.getElementById(id);
@@ -29,7 +30,7 @@
     mic.title = state === 'listening' ? T.as_tap_stop : T.as_tap_talk;
     input.placeholder = T.as_type || '';
     $('send').title = T.as_send || '';
-    for (const id of ['replay', 'screen', 'clip', 'usage']) { const b = $(id); b.querySelector('span').textContent = T['as_' + id] || ''; b.title = T['as_' + id] || ''; }
+    for (const id of ['replay', 'screen', 'clip', 'big', 'usage']) { const b = $(id); b.querySelector('span').textContent = T['as_' + id] || ''; b.title = T['as_' + id] || ''; }
     stopBtn.querySelector('span').textContent = T.as_stop || '';
     cancelBtn.querySelector('span').textContent = T.as_cancel || ''; cancelBtn.title = T.as_cancel || '';
     $('attachX').title = T.as_remove || '';
@@ -76,6 +77,7 @@
   $('screen').addEventListener('click', () => vscode.postMessage({ kind: 'screen' }));
   $('clip').addEventListener('click', () => vscode.postMessage({ kind: 'clip' }));
   $('usage').addEventListener('click', () => vscode.postMessage({ kind: 'usage' }));
+  $('big').addEventListener('click', () => vscode.postMessage({ kind: 'big' }));
   stopBtn.addEventListener('click', () => vscode.postMessage({ kind: 'stop' }));
   cancelBtn.addEventListener('click', () => vscode.postMessage({ kind: 'cancel' }));
   // Esc while the bar has the keyboard throws the recording away too (in Claude's field Esc stays Claude's).
@@ -92,51 +94,7 @@
     else if (m.kind === 'prefill') { input.value = m.text; field.classList.add('has'); input.focus(); }
   });
 
-  // ---- the light: MOOPI's ribbon — thin lines of glass flowing across, as in the app's voice screen. They rest
-  // and breathe; rise and quicken when listening; swirl when thinking; pulse with the voice when speaking.
-  const cv = $('orb'), g = cv.getContext('2d');
-  function size() { const r = cv.getBoundingClientRect(); cv.width = Math.max(200, Math.round(r.width * 2)); cv.height = Math.max(40, Math.round(r.height * 2)); }
-  size();
-  if (window.ResizeObserver) new ResizeObserver(size).observe(cv); else addEventListener('resize', size);
-  const LINES = 9;
-  function draw(now) {
-    const t = now / 1000, W = cv.width, H = cv.height, mid = H / 2;
-    const light = document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light');
-    g.clearRect(0, 0, W, H);
-    const energy = state === 'listening' ? .55 : state === 'thinking' ? .7 : state === 'speaking' ? .5 + Math.abs(Math.sin(t * 7.3)) * .35 + Math.abs(Math.sin(t * 11.1)) * .2 : .22;
-    const speed = state === 'thinking' ? 2.6 : state === 'listening' ? 1.4 : state === 'speaking' ? 1.9 : .7;
-    const amp = Math.min(H * .32, 70) * energy;
-    g.globalCompositeOperation = light ? 'source-over' : 'lighter';
-    for (let k = 0; k < LINES; k++) {
-      const ph = k / LINES, off = (ph - .5) * amp * .9;
-      g.beginPath();
-      for (let i = 0; i <= 160; i++) {
-        const x = (i / 160) * W, u = i / 160;
-        const env = Math.sin(u * Math.PI); // quiet at the edges, alive in the middle
-        const y = mid + off * env + env * amp * (Math.sin(u * 6.2 + t * speed + k * .9) * .55 + Math.sin(u * 11.3 - t * speed * .8 + k * 1.7) * .3 + Math.sin(u * 2.1 + t * .6 + k) * .25);
-        i ? g.lineTo(x, y) : g.moveTo(x, y);
-      }
-      const a = (light ? .35 : .25) + .55 * (1 - Math.abs(ph - .5) * 1.4);
-      g.strokeStyle = light
-        ? (k % 3 === 0 ? `rgba(0,122,96,${a})` : k % 3 === 1 ? `rgba(14,156,124,${a * .9})` : `rgba(0,150,125,${a * .7})`)
-        : (k % 3 === 0 ? `rgba(127,245,218,${a})` : k % 3 === 1 ? `rgba(0,200,164,${a * .9})` : `rgba(0,150,125,${a * .7})`);
-      g.lineWidth = k % 3 === 0 ? 2.2 : 1.3;
-      g.shadowColor = light ? 'rgba(0,122,96,.35)' : 'rgba(0,200,164,.8)'; g.shadowBlur = state === 'idle' ? 4 : 12;
-      g.stroke();
-    }
-    g.shadowBlur = 0; g.globalCompositeOperation = 'source-over';
-    if (state === 'listening') { // a soft beat under the ribbon
-      const pulse = (Math.sin(t * 3.2) + 1) / 2;
-      const gl = g.createRadialGradient(W / 2, mid, 4, W / 2, mid, W * .22);
-      gl.addColorStop(0, light ? `rgba(0,122,96,${.08 + pulse * .08})` : `rgba(127,245,218,${.14 + pulse * .12})`); gl.addColorStop(1, 'rgba(127,245,218,0)');
-      g.fillStyle = gl; g.fillRect(0, 0, W, H);
-    }
-    if (state === 'thinking') for (let k = 0; k < 3; k++) { // sparks travelling along it
-      const u = ((t * .35 + k / 3) % 1), x = u * W, y = mid + Math.sin(u * 6.2 + t * speed) * amp * .5;
-      g.beginPath(); g.arc(x, y, 3, 0, Math.PI * 2); g.fillStyle = light ? 'rgba(0,122,96,.9)' : 'rgba(255,255,255,.9)'; g.shadowColor = light ? '#007A60' : '#7FF5DA'; g.shadowBlur = 12; g.fill(); g.shadowBlur = 0;
-    }
-    requestAnimationFrame(draw);
-  }
-  requestAnimationFrame(draw);
+  // ---- the light: MOOPI's ribbon (ribbon.js, shared with the large voice view)
+  window.moopiRibbon($('orb'), () => state);
   vscode.postMessage({ kind: 'ready' });
 })();

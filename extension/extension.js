@@ -83,8 +83,8 @@ Object.assign(T.ru, {
   open_settings: 'Открыть настройки',
 });
 Object.assign(T.uz, {
-  as_ready: "Tayyorman. Gapiring yoki yozing.", as_listening: "Eshityapman… yuborish uchun yana bosing", as_thinking: "O‘ylayapman…",
-  as_speaking: "Gapiryapman", as_tap_talk: "Gapirish (Ctrl+Alt+M)", as_tap_stop: "Tugatib, yuborish", as_type: "Yoki shu yerga yozing…", as_send: "Yuborish",
+  as_ready: "Tayyorman. Gapiring yoki yozing.", as_listening: "Eshityapman — tugatgach ■ ni bosing", as_thinking: "Matnga aylantiryapman…",
+  as_speaking: "Gapiryapman", as_tap_talk: "Gapirish (Ctrl+Alt+M)", as_tap_stop: "To'xtatish va yuborish", as_type: "Yoki shu yerga yozing…", as_send: "Yuborish",
   as_screen: "Ekrandan so‘ra", as_clip: "Nusxalaganimni ber", as_stop: "To‘xtat", as_new: "Yangi suhbat",
   as_no_brain: "Claude Code hali o‘rnatilmagan — yordamchi undan keyin ishlaydi.",
   as_image: "Rasm biriktirildi — endi savolingizni ayting yoki yozing",
@@ -96,6 +96,14 @@ Object.assign(T.uz, {
   as_need_screen: "Mac ekranni olishga ruxsat bermagan. Ochilgan oynada «Ekranni yozib olish» ro'yxatida MOOPI Desktop (yoki VSCodium) ni yoqing va dasturni qayta oching.",
   as_too_short: "Juda qisqa — tugmani bosib, gapirib bo'lgach yana bosing.", as_mic_starting: "Mikrofon yoqilmoqda…",
   as_cancel: "Bekor qilish", as_cancelled: "Yozuv bekor qilindi — hech narsa yuborilmadi.",
+  as_big: "Katta oyna", as_ended: "Mikrofon yozuvi o'zi to'xtab qoldi — shu paytgacha aytganlaringiz yuborilmoqda.",
+  as_piece_lost: "Uzun yozuvning bir qismi matnga aylanmadi — o'sha joy […] bilan belgilandi.",
+  vc_title: "Ovozli suhbat", vc_start: "Boshlash", vc_stop: "To'xtatish", vc_quiet: "Ovozni to'xtatish",
+  vc_idle: "Gapirish uchun «Boshlash»ni bosing", vc_idle_sub: "«To'xtatish»ni bosmaguningizcha yozaveradi — o'ylab, to'xtab gapirsangiz ham bo'ladi.",
+  vc_starting_sub: "Bir lahza — «Eshityapman» chiqqach gapiring.", vc_rec: "Eshityapman", vc_rec_sub: "Gapirib bo'lgach «To'xtatish»ni bosing — o'shanda Claude'ga boradi.",
+  vc_hearing: "Matnga aylantiryapman…", vc_hearing_sub: "Yubormoqchi bo'lmasangiz — «Bekor qilish».", vc_claude_sub: "Javob o'ngdagi Claude panelida ham yoziladi.",
+  vc_speaking: "Javobni o'qiyapman", vc_speaking_sub: "gapirmoqchi bo'lsangiz «Boshlash»ni bosing", vc_you: "Siz aytdingiz", vc_answer: "Javob",
+  vc_keys: "Probel — boshlash / to'xtatish · Esc — bekor qilish",
   as_not_taken: "Matn Claude’ga yetib bormadi. U nusxalangan: panelga bosib, Ctrl+V qiling.", as_claude_thinking: "Claude o‘ylayapti…", as_reading: "O‘qiyapman…", as_listening_short: "Eshityapman…", as_answered: "Javob Claude panelida",
   as_remove: "Olib tashlash", as_clip_empty: "Buferda hech narsa yo‘q — avval nusxalang", as_open_window: "Yordamchini ochish",
   as_usage: "Limit", as_replay: "Qayta eshitish", as_nothing: "Hali eshitadigan javob yo‘q.", as_usage_sent: "Claude limiti Claude panelida ochildi (5 soatlik va haftalik).", watch_pick: "Kuzatish", watch_reading: "MOOPI o'qiyapti: {f}", watch_failed: "O'qib bo'lmadi: {f}",
@@ -110,13 +118,13 @@ Object.assign(T.uz, {
   model_pick: "Model tanlash", model_stay: "Shu modelda qolaman", model_tip: "Claude paneli: {m}", model_tip_light: "Claude paneli eng yengil modelda: {m}. Almashtirish: panelda /model deb yozing.",
   as_model_sent: "Modellar ro'yxati Claude panelida ochildi — Opus'ni tanlang.",
   as_time_left: "Yana {s} soniya — keyin yozuv o'zi yuboriladi",
-  as_limit: "{n} daqiqa to'ldi: yozuv to'xtatildi, aytganlaringiz Claude'ga yuborilmoqda. Davom etish uchun mikrofonni yana bosing.",
-  dictate_limit: "{n} daqiqa to'ldi: yozuv to'xtatildi, aytganlaringiz matnga aylantirilmoqda.",
+  as_limit: "Mikrofon {n} daqiqadan beri ochiq edi: yozuv to'xtatildi, aytganlaringiz Claude'ga yuborilmoqda. Davom etish uchun mikrofonni yana bosing.",
+  dictate_limit: "Mikrofon {n} daqiqadan beri ochiq edi: yozuv to'xtatildi, aytganlaringiz matnga aylantirilmoqda.",
   memory_other_account: "Bu kompyuterdagi xotira papkasi oldingi akkauntniki, uni chetga olib bo'lmadi (ichidagi fayl boshqa dasturda ochiq). Ikki kishining yozuvlari aralashmasligi uchun xotira hozircha sinxronlanmayapti. MOOPI Desktop'ni yopib, qayta oching.",
 });
 Object.assign(T.ru, {
-  as_ready: "Готов. Говорите или пишите.", as_listening: "Слушаю… нажмите ещё раз, чтобы отправить", as_thinking: "Думаю…",
-  as_speaking: "Говорю", as_tap_talk: "Говорить (Ctrl+Alt+M)", as_tap_stop: "Закончить и отправить", as_type: "Или напишите здесь…", as_send: "Отправить",
+  as_ready: "Готов. Говорите или пишите.", as_listening: "Слушаю — когда закончите, нажмите ■", as_thinking: "Превращаю в текст…",
+  as_speaking: "Говорю", as_tap_talk: "Говорить (Ctrl+Alt+M)", as_tap_stop: "Остановить и отправить", as_type: "Или напишите здесь…", as_send: "Отправить",
   as_screen: "Спросить по экрану", as_clip: "Дать скопированное", as_stop: "Стоп", as_new: "Новый разговор",
   as_no_brain: "Claude Code ещё не установлен — помощник заработает после него.",
   as_image: "Картинка приложена — теперь задайте вопрос",
@@ -128,6 +136,14 @@ Object.assign(T.ru, {
   as_need_screen: "Mac не дал доступ к записи экрана. В открывшемся окне в списке «Запись экрана» включите MOOPI Desktop (или VSCodium) и перезапустите программу.",
   as_too_short: "Слишком коротко — нажмите, скажите и нажмите ещё раз.", as_mic_starting: "Включаю микрофон…",
   as_cancel: "Отмена", as_cancelled: "Запись отменена — ничего не отправлено.",
+  as_big: "Большое окно", as_ended: "Запись с микрофона остановилась сама — сказанное до этого отправляется.",
+  as_piece_lost: "Часть длинной записи не превратилась в текст — это место отмечено […].",
+  vc_title: "Голосовой разговор", vc_start: "Начать", vc_stop: "Остановить", vc_quiet: "Остановить голос",
+  vc_idle: "Нажмите «Начать», чтобы говорить", vc_idle_sub: "Запись идёт, пока вы не нажмёте «Остановить» — можно думать и делать паузы.",
+  vc_starting_sub: "Секунду — говорите, когда появится «Слушаю».", vc_rec: "Слушаю", vc_rec_sub: "Когда закончите, нажмите «Остановить» — тогда это уйдёт Claude.",
+  vc_hearing: "Превращаю в текст…", vc_hearing_sub: "Не хотите отправлять — «Отмена».", vc_claude_sub: "Ответ появится и в панели Claude справа.",
+  vc_speaking: "Читаю ответ", vc_speaking_sub: "чтобы сказать своё, нажмите «Начать»", vc_you: "Вы сказали", vc_answer: "Ответ",
+  vc_keys: "Пробел — начать / остановить · Esc — отмена",
   as_not_taken: "Текст не дошёл до Claude. Он скопирован: нажмите на панель и вставьте Ctrl+V.", as_claude_thinking: "Claude думает…", as_reading: "Читаю…", as_listening_short: "Слушаю…", as_answered: "Ответ в панели Claude",
   as_remove: "Убрать", as_clip_empty: "В буфере пусто — сначала скопируйте", as_open_window: "Открыть помощника",
   as_usage: "Лимит", as_replay: "Прослушать ещё раз", as_nothing: "Пока нечего прослушать.", as_usage_sent: "Лимит Claude открыт в панели Claude (5-часовой и недельный).", watch_pick: "Отслеживать", watch_reading: "MOOPI читает: {f}", watch_failed: "Не удалось прочитать: {f}",
@@ -142,8 +158,8 @@ Object.assign(T.ru, {
   model_pick: "Выбрать модель", model_stay: "Останусь на этой", model_tip: "Панель Claude: {m}", model_tip_light: "Панель Claude работает на самой лёгкой модели: {m}. Сменить: напишите в панели /model.",
   as_model_sent: "Список моделей открыт в панели Claude — выберите Opus.",
   as_time_left: "Ещё {s} с — потом запись отправится сама",
-  as_limit: "Прошло {n} минут: запись остановлена, сказанное отправляется Claude. Чтобы продолжить, нажмите на микрофон ещё раз.",
-  dictate_limit: "Прошло {n} минут: запись остановлена, сказанное превращается в текст.",
+  as_limit: "Микрофон был открыт {n} минут: запись остановлена, сказанное отправляется Claude. Чтобы продолжить, нажмите на микрофон ещё раз.",
+  dictate_limit: "Микрофон был открыт {n} минут: запись остановлена, сказанное превращается в текст.",
   memory_other_account: "Папка памяти на этом компьютере — от прежнего аккаунта, и отложить её не удалось (файл из неё открыт в другой программе). Чтобы записи двух людей не смешались, память пока не синхронизируется. Закройте MOOPI Desktop и откройте снова.",
 });
 function lang() { return vscode.workspace.getConfiguration('moopi').get('language', 'uz') === 'ru' ? 'ru' : 'uz'; }
@@ -1218,6 +1234,7 @@ async function desktopAction(context, api, action, value) {
   else if (action === 'dictate') await toggleDictation(context, api);
   else if (action === 'talk') await assistant.talk(ctx);
   else if (action === 'assistant') assistant.open(ctx, true);
+  else if (action === 'voiceChat') assistant.openBig(ctx);
   else if (action === 'askScreen') await assistant.askScreen(ctx);
   else if (action === 'askClipboard') await assistant.askClipboard(ctx);
   else if (action === 'usage') await assistant.usage(ctx);
@@ -1337,15 +1354,8 @@ async function checkUpdate(context, api, manual, atStart) {
 
 /** "Gapirib yozish": the microphone (macOS: MOOPI's own recorder; Windows: the system's MCI through PowerShell —
  *  nothing to install), MOOPI's speech-to-text (ElevenLabs, Uzbek and Russian), the text onto the clipboard and
- *  Claude's input focused — one Ctrl+V. Tap to start, tap again to stop; ten minutes at most, as the bar. */
+ *  Claude's input focused — one Ctrl+V. Tap to start, tap again to stop; nothing else ends it, as the bar. */
 const dictation = { state: 'idle', rec: null, last: '', timer: null };
-async function transcribeFile(api, file) {
-  const form = new FormData();
-  form.append('file', new Blob([fs.readFileSync(file)], { type: file.endsWith('.wav') ? 'audio/wav' : 'audio/mp4' }), path.basename(file));
-  const r = await fetch(`${api.base}/voice/transcribe`, { method: 'POST', headers: { Authorization: 'Bearer ' + api.token }, body: form });
-  if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 160));
-  return String((((await r.json()) || {}).text) || '').trim();
-}
 async function toggleDictation(context, api) {
   if (!platform.MAC && !platform.WIN) { vscode.window.showInformationMessage(t('dictate_unsupported')); return; }
   if (!api.token) { vscode.window.showWarningMessage(t('signin')); return; }
@@ -1374,9 +1384,10 @@ async function finishDictation(context, api) {
   try {
     const { file } = await rec.stop();
     platform.warmRecorder(); // Windows: the helper for the next recording, if this run has none
-    const text = await transcribeFile(api, file);
+    const { text, lost } = await assistant.hear(api, file); // a long one goes up in pieces, as the bar's
     try { fs.unlinkSync(file); } catch (e) {}
     if (!text) throw new Error('empty transcript');
+    if (lost) vscode.window.showWarningMessage(t('as_piece_lost'));
     dictation.last = text.slice(0, 300);
     await vscode.env.clipboard.writeText(text);
     await openClaude();
@@ -1659,6 +1670,7 @@ function activate(context) {
     vscode.commands.registerCommand('moopi.checkUpdate', () => checkUpdate(context, api, true)),
     vscode.commands.registerCommand('moopi.talk', () => assistant.talk(assistantContext(context, api))),
     vscode.commands.registerCommand('moopi.assistant', () => assistant.open(assistantContext(context, api), true)),
+    vscode.commands.registerCommand('moopi.voiceChat', () => assistant.openBig(assistantContext(context, api))),
     vscode.commands.registerCommand('moopi.assistantNew', () => assistant.newConversation(assistantContext(context, api))),
     vscode.commands.registerCommand('moopi.assistantStop', () => assistant.stop(assistantContext(context, api))),
     vscode.commands.registerCommand('moopi.usage', () => assistant.usage(assistantContext(context, api))),

@@ -33,6 +33,9 @@ canvas#orb { flex: 1 1 32px; min-height: 32px; width: 100%; display: block; curs
 .mic:hover { transform: scale(1.06); }
 .mic.on { background: radial-gradient(circle at 35% 30%, var(--rec-2), var(--rec) 65%); box-shadow: 0 6px 16px -8px var(--rec); color: #fff; }
 .mic svg { width: 18px; height: 18px; }
+/* While it records the button is the way to end it: a square, as on any recorder. */
+.mic .i-stop, .mic.on .i-mic { display: none; }
+.mic.on .i-stop { display: block; }
 .mic::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid var(--rec); opacity: 0; }
 .mic.on::after { animation: ring 1.6s ease-out infinite; }
 @keyframes ring { 0% { transform: scale(.85); opacity: .9; } 100% { transform: scale(1.45); opacity: 0; } }
