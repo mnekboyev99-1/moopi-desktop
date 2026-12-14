@@ -5,10 +5,19 @@
 window.moopiRibbon = function (cv, getState, look) {
   const g = cv.getContext('2d');
   const LINES = (look && look.lines) || 9, REACH = (look && look.reach) || 70;
-  function size() { const r = cv.getBoundingClientRect(); cv.width = Math.max(200, Math.round(r.width * 2)); cv.height = Math.max(40, Math.round(r.height * 2)); }
+  let seen = 0;
+  // A canvas loses its drawing when its size changes: it is drawn again at once, so a view that changes
+  // shape (the large one gives its room to the words once there are words) does not blink.
+  function size() {
+    const r = cv.getBoundingClientRect(), w = Math.max(200, Math.round(r.width * 2)), h = Math.max(40, Math.round(r.height * 2));
+    if (w === cv.width && h === cv.height) return;
+    cv.width = w; cv.height = h;
+    if (seen) paint(seen);
+  }
   size();
   if (window.ResizeObserver) new ResizeObserver(size).observe(cv); else addEventListener('resize', size);
-  function draw(now) {
+  function paint(now) {
+    seen = now;
     const state = getState();
     const t = now / 1000, W = cv.width, H = cv.height, mid = H / 2;
     const light = document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light');
@@ -48,7 +57,7 @@ window.moopiRibbon = function (cv, getState, look) {
       const u = ((t * .35 + k / 3) % 1), x = u * W, y = mid + Math.sin(u * 6.2 + t * speed) * amp * .5;
       g.beginPath(); g.arc(x, y, 3, 0, Math.PI * 2); g.fillStyle = light ? 'rgba(0,122,96,.9)' : 'rgba(255,255,255,.9)'; g.shadowColor = light ? '#007A60' : '#7FF5DA'; g.shadowBlur = 12; g.fill(); g.shadowBlur = 0;
     }
-    requestAnimationFrame(draw);
   }
+  function draw(now) { paint(now); requestAnimationFrame(draw); }
   requestAnimationFrame(draw);
 };

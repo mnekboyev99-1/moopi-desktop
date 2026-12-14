@@ -106,7 +106,7 @@ function strings(ctx) {
   const keys = ['as_ready', 'as_listening', 'as_thinking', 'as_claude_thinking', 'as_reading', 'as_speaking', 'as_tap_talk', 'as_tap_stop', 'as_type', 'as_send',
     'as_screen', 'as_clip', 'as_usage', 'as_replay', 'as_stop', 'as_new', 'as_image', 'as_remove', 'as_answered', 'as_time_left', 'as_cancel', 'as_big', 'as_mic_starting',
     'vc_title', 'vc_start', 'vc_stop', 'vc_quiet', 'vc_idle', 'vc_idle_sub', 'vc_starting_sub', 'vc_rec', 'vc_rec_sub', 'vc_hearing', 'vc_hearing_sub', 'vc_claude_sub',
-    'vc_speaking', 'vc_speaking_sub', 'vc_you', 'vc_answer', 'vc_keys'];
+    'vc_speaking', 'vc_speaking_sub', 'vc_you', 'vc_answer', 'vc_keys', 'vc_more', 'vc_less'];
   const out = {}; for (const k of keys) out[k] = ctx.t(k); return out;
 }
 

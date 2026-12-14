@@ -1,6 +1,7 @@
 /* "Ovozli suhbat", large: the window's own colours (it follows MOOPI Dark / MOOPI Light), MOOPI's teal for the
    ribbon and the button, red while it records — as the app's voice screen. */
-:root { --accent: #00C8A4; --accent-2: #7FF5DA; --on-accent: #03201A; --rec: #FF5F57; --rec-2: #FF9B9B; --quiet: rgba(255,255,255,.07); --quiet-2: rgba(255,255,255,.12); }
+:root { --accent: #00C8A4; --accent-2: #7FF5DA; --on-accent: #03201A; --rec: #FF5F57; --rec-2: #FF9B9B; --quiet: rgba(255,255,255,.07); --quiet-2: rgba(255,255,255,.12);
+  --read: var(--vscode-editor-foreground, var(--vscode-foreground)); }
 body.vscode-light { --accent: #007A60; --accent-2: #0E9C7C; --on-accent: #FFFFFF; --rec: #D70015; --rec-2: #FF7A70; --quiet: rgba(0,0,0,.05); --quiet-2: rgba(0,0,0,.09); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -14,10 +15,16 @@ header { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 
 .ghost { border: 0; border-radius: 15px; height: 30px; padding: 0 14px; background: var(--quiet); color: var(--vscode-foreground); font: 500 13px/1 inherit; cursor: pointer; }
 .ghost:hover { background: var(--quiet-2); }
 
-canvas#orb { flex: 0 1 26vh; min-height: 84px; width: 100%; max-width: 1100px; display: block; cursor: pointer; }
+canvas#orb { flex: 0 1 26vh; min-height: 84px; width: 100%; max-width: 1100px; display: block; cursor: pointer; transition: flex-basis .4s cubic-bezier(.3,.7,.2,1), min-height .4s cubic-bezier(.3,.7,.2,1); }
+/* Once there are words to read they get the room: the ribbon and the line under it step back. */
+body[data-talk="1"] canvas#orb { flex-basis: 10vh; min-height: 48px; }
 
 .say { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; max-width: 760px; text-align: center; }
-.status { font-size: clamp(22px, 2.6vw, 30px); line-height: 1.25; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; transition: color .3s; font-variant-numeric: tabular-nums; }
+.status { font-size: clamp(22px, 2.6vw, 30px); line-height: 1.25; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; transition: color .3s, font-size .3s; font-variant-numeric: tabular-nums; }
+body[data-talk="1"] .status { font-size: clamp(18px, 2vw, 22px); }
+body[data-talk="1"][data-state="recording"] .status { font-size: clamp(20px, 2.3vw, 26px); }
+body[data-talk="1"][data-state="idle"] .status { font-size: 15px; font-weight: 500; letter-spacing: 0; color: var(--vscode-descriptionForeground); }
+body[data-talk="1"] .sub:empty { display: none; }
 .status.on { color: var(--accent-2); }
 .status.rec { color: var(--rec); }
 .status.warn { color: var(--rec); }
@@ -25,14 +32,31 @@ canvas#orb { flex: 0 1 26vh; min-height: 84px; width: 100%; max-width: 1100px; d
 .sub.err { color: var(--vscode-errorForeground, #FF6B6B); font-weight: 500; }
 .sub.info { color: var(--vscode-foreground); }
 
-/* What was heard and what was answered: large enough to read from where one sits back and talks. */
-.talk { flex: 1 1 0; min-height: 0; width: 100%; max-width: 760px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 4px 2px; }
+/* What was heard and what was answered. The text never ends at a hard edge: it fades out above and below
+   where there is more of it, and it has air between itself and the line over it. */
+.talk { position: relative; flex: 1 1 0; min-height: 0; width: 100%; max-width: 720px; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; padding: 18px 6px 24px;
+  scrollbar-width: thin; scrollbar-color: var(--quiet-2) transparent;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 24px), transparent 100%); }
 .talk.empty { visibility: hidden; }
-.talk article { border-radius: 14px; padding: 12px 16px 14px; background: var(--quiet); }
-.talk h2 { margin: 0 0 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
-.talk p, .talk div { margin: 0; font-size: 17px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-#you p { color: var(--vscode-foreground); }
-#ans { background: transparent; box-shadow: inset 0 0 0 1px var(--quiet-2); }
+.talk article { flex: none; }
+.talk h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
+/* What the person said: to the side, as one's own words stand in any conversation; a long dictation shows
+   its first lines — the answer is what is read. */
+#you { align-self: flex-end; max-width: min(88%, 600px); padding: 10px 15px 12px; border-radius: 16px 16px 5px 16px; background: var(--quiet); }
+#youText { margin: 0; font-size: 15px; line-height: 1.5; color: var(--vscode-foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
+#youText:not(.open) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.more { display: block; margin: 7px 0 0; padding: 0; border: 0; background: none; color: var(--accent-2); font: 500 12.5px/1.2 inherit; cursor: pointer; }
+.more:hover { text-decoration: underline; }
+/* The answer: plain text on the window itself, in the colour text is read in, lines of a length the eye
+   follows; a list's marks hang in the margin. */
+#ans { padding: 0 2px; }
+#ansText { font-size: 18px; line-height: 1.6; color: var(--read); overflow-wrap: anywhere; }
+#ansText .part + .part { margin-top: .9em; }
+#ansText p { margin: 0 0 .65em; white-space: pre-line; }
+#ansText .li { display: grid; grid-template-columns: minmax(1.3em, auto) 1fr; column-gap: .2em; margin: 0 0 .4em; }
+#ansText .mark { color: var(--accent-2); font-variant-numeric: tabular-nums; }
+#ansText .part > :last-child { margin-bottom: 0; }
 
 /* The big button stays in the middle, whatever stands beside it. */
 footer { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; column-gap: clamp(18px, 4vw, 44px); width: 100%; max-width: 760px; min-height: 118px; padding-top: 4px; }
@@ -63,4 +87,5 @@ footer button:focus-visible i { box-shadow: 0 0 0 3px var(--vscode-focusBorder, 
 @media (prefers-reduced-motion: reduce) { .main.on i::after { animation: none; opacity: .6; } footer button i { transition: none; } }
 
 .keys { font-size: 12px; color: var(--vscode-descriptionForeground); opacity: .8; min-height: 16px; }
+body[data-talk="1"] .keys { display: none; } /* the keys are said before the first word; after it the room is the words' */
 @media (max-height: 560px) { canvas#orb { flex-basis: 16vh; min-height: 56px; } footer { min-height: 104px; } .main i { width: 72px; height: 72px; } .keys { display: none; } }
