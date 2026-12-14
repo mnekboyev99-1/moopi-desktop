@@ -10,6 +10,7 @@
     <div class="line">
       <span class="caption" id="caption"></span>
       <button class="stop" id="stop" hidden><svg viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg><span></span></button>
+      <button class="cancel" id="cancel" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg><span></span></button>
       <span class="attach" id="attach" hidden><img id="attachImg" alt=""><span id="attachText"></span><button id="attachX" title="">×</button></span>
     </div>
     <div class="row">
@@ -21,7 +22,8 @@
       <button id="usage" class="tool" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 16a8 8 0 0 1 16 0"/><path d="M12 16l4-5"/><circle cx="12" cy="16" r="1.5" fill="currentColor" stroke="none"/></svg><span></span></button>
     </div>`;
   const $ = (id) => document.getElementById(id);
-  const input = $('input'), mic = $('mic'), cap = $('caption'), stopBtn = $('stop'), field = $('field');
+  const input = $('input'), mic = $('mic'), cap = $('caption'), stopBtn = $('stop'), cancelBtn = $('cancel'), field = $('field');
+  let canCancel = false; // a recording is being made, or its words are being turned into text: it can be thrown away
 
   function apply() {
     mic.title = state === 'listening' ? T.as_tap_stop : T.as_tap_talk;
@@ -29,6 +31,7 @@
     $('send').title = T.as_send || '';
     for (const id of ['replay', 'screen', 'clip', 'usage']) { const b = $(id); b.querySelector('span').textContent = T['as_' + id] || ''; b.title = T['as_' + id] || ''; }
     stopBtn.querySelector('span').textContent = T.as_stop || '';
+    cancelBtn.querySelector('span').textContent = T.as_cancel || ''; cancelBtn.title = T.as_cancel || '';
     $('attachX').title = T.as_remove || '';
   }
   const clock = (sec) => Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
@@ -44,11 +47,13 @@
     cap.textContent = text;
     cap.className = 'caption' + (ending ? ' warn' : state !== 'idle' ? ' on' : '');
     stopBtn.hidden = state !== 'speaking';
+    cancelBtn.hidden = !canCancel || !!noteTimer;
   }
   function setState(s, text, m) {
     clearTimeout(noteTimer); noteTimer = null;
     state = s; caption = text || '';
     since = (s === 'listening' && m && m.since) || 0; max = (m && m.max) || 0; last = (m && m.last) || 0;
+    canCancel = !!(m && m.cancel);
     clearInterval(clockTimer); clockTimer = null;
     if (since) clockTimer = setInterval(() => { if (!noteTimer) show(); }, 500);
     mic.classList.toggle('on', s === 'listening');
@@ -58,6 +63,7 @@
   function note(text, level) {
     clearTimeout(noteTimer);
     cap.textContent = text; cap.className = 'caption ' + (level === 'error' ? 'err' : 'info');
+    cancelBtn.hidden = true;
     noteTimer = setTimeout(() => { noteTimer = null; show(); }, level === 'error' ? 6000 : 4000);
   }
   mic.addEventListener('click', () => vscode.postMessage({ kind: 'talk' }));
@@ -71,6 +77,9 @@
   $('clip').addEventListener('click', () => vscode.postMessage({ kind: 'clip' }));
   $('usage').addEventListener('click', () => vscode.postMessage({ kind: 'usage' }));
   stopBtn.addEventListener('click', () => vscode.postMessage({ kind: 'stop' }));
+  cancelBtn.addEventListener('click', () => vscode.postMessage({ kind: 'cancel' }));
+  // Esc while the bar has the keyboard throws the recording away too (in Claude's field Esc stays Claude's).
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && canCancel) vscode.postMessage({ kind: 'cancel' }); });
   $('attachX').addEventListener('click', () => { $('attach').hidden = true; vscode.postMessage({ kind: 'detach' }); });
 
   window.addEventListener('message', (e) => {

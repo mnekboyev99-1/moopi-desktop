@@ -17,6 +17,10 @@ canvas#orb { flex: 1 1 32px; min-height: 32px; width: 100%; display: block; curs
 .caption.info { color: var(--vscode-foreground); }
 .stop { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px 0 6px; border: 0; border-radius: 10px; background: rgba(255,95,87,.14); color: var(--rec); font: 500 11.5px/1 inherit; cursor: pointer; }
 .stop svg { width: 10px; height: 10px; }
+/* "Not this one": beside the recording's clock, quiet until looked for */
+.cancel { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px 0 6px; border: 0; border-radius: 10px; background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.16)); color: var(--vscode-foreground); font: 500 11.5px/1 inherit; cursor: pointer; flex: none; }
+.cancel:hover { background: rgba(255,95,87,.18); color: var(--rec); }
+.cancel svg { width: 10px; height: 10px; }
 .attach { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 4px 2px 2px; border-radius: 8px; background: var(--vscode-input-background); color: var(--vscode-foreground); }
 .attach img { width: 34px; height: 24px; object-fit: cover; border-radius: 5px; }
 .attach span { overflow: hidden; text-overflow: ellipsis; }

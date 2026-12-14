@@ -159,6 +159,10 @@ test('Windows: a helper is used only once it said "warm" and answered the ping; 
   const done = rec.stop();
   helper.says(`ok ${id} 10s`);
   assert.deepStrictEqual(await done, { file: rec.file, size: 320000, seconds: 10, readyMs: 180, how: 'warm' });
+  // The bar deletes a recording once its words are text. (Left in place, the next one — begun in the same
+  // millisecond here, and named by the time — found this one's sound under its own name: the test failed
+  // one run in four, on a recording that could not have been made.)
+  fs.unlinkSync(rec.file);
   // Free again: the next recording is the helper's too.
   const next = platform.startRecording('/ext', 600, sys.io);
   assert.strictEqual(next.how, 'warm');
@@ -398,4 +402,147 @@ test('a recorder that ran and gave no sound is still reported', async (t) => {
   await assistant.talk(ctx);
   assert.deepStrictEqual(reported, [['listen', 'no audio (4000 ms after the tap, recorder ready after 1000 ms, 0 bytes)']]);
   assert.match(status.text, /as_nothing_heard/);
+});
+
+// ---------- "not this one": a recording thrown away (0.9.18) ----------
+// One person, 13.12.2026, on video: "you press, it goes; there is no cancel. I wanted to stop and say something
+// else — there is nowhere to delete it; pressing again sends it straight into what Claude is thinking about."
+const os = require('os');
+const path = require('path');
+const settle = async () => { for (let i = 0; i < 8; i++) await turn(); };
+const recorded = (name) => { const file = path.join(os.tmpdir(), `moopi-test-${process.pid}-${name}.wav`); fs.writeFileSync(file, 'sound'); return file; };
+
+test('a recording thrown away reaches nobody: while it records, and while its words are being turned into text', async (t) => {
+  const realFetch = global.fetch;
+  let heard = 0, reachedClaude = 0, answer = null;
+  global.fetch = (url) => { heard += 1; return new Promise((resolve) => { answer = () => resolve({ ok: true, status: 200, json: async () => ({ text: 'bu gap hech kimga bormasin' }) }); }); };
+  ctx.claudeReady = () => { reachedClaude += 1; return false; }; ctx.claudeState = () => 'test';
+  const posted = [];
+  assistant._view({ webview: { postMessage: (m) => posted.push(m) }, show() {} });
+  t.after(() => { global.fetch = realFetch; delete ctx.claudeReady; delete ctx.claudeState; assistant._view(null); });
+
+  // While it records: the bar offers it, and taking it ends the recorder, deletes the sound, asks nobody.
+  let stopped = 0;
+  const first = recorded('first');
+  const rec = fakeRecording(async () => { stopped += 1; return { file: first, seconds: 7, how: 'warm', readyMs: 100 }; });
+  platform.startRecording = () => rec;
+  await assistant.talk(ctx); rec.becomeReady(); await turn();
+  assert.strictEqual(posted.at(-1).state, 'listening');
+  assert.strictEqual(posted.at(-1).cancel, true);
+  await assistant.cancelListening(ctx);
+  assert.strictEqual(stopped, 1); // the recorder is ended as always: the next recording finds it in order
+  assert.strictEqual(fs.existsSync(first), false);
+  assert.deepStrictEqual([heard, reachedClaude], [0, 0]);
+  assert.strictEqual(assistant.listening(), false);
+  assert.strictEqual(assistant.current(), 'idle');
+  assert.deepStrictEqual(posted.filter((m) => m.kind === 'note').map((m) => [m.text, m.level]), [['as_cancelled', 'info']]);
+  assert.strictEqual(posted.filter((m) => m.kind === 'state').at(-1).cancel, false);
+
+  // After the second tap, while the words are being turned into text: what comes back is dropped.
+  const second = recorded('second');
+  const again = fakeRecording(async () => ({ file: second, seconds: 9, how: 'warm', readyMs: 100 }));
+  platform.startRecording = () => again;
+  await assistant.talk(ctx); again.becomeReady(); await turn();
+  const sending = assistant.talk(ctx); await settle();
+  assert.strictEqual(heard, 1); // on its way to become text
+  assert.strictEqual(posted.filter((m) => m.kind === 'state').at(-1).cancel, true);
+  await assistant.cancelListening(ctx);
+  assert.strictEqual(assistant.current(), 'idle');
+  answer(); await sending; await settle();
+  assert.strictEqual(reachedClaude, 0);
+  assert.strictEqual(fs.existsSync(second), false);
+  assert.strictEqual(assistant.current(), 'idle');
+
+  // Nothing to throw away: nothing happens. And a recording that is not thrown away goes on to Claude as before.
+  const notes = posted.filter((m) => m.kind === 'note').length;
+  await assistant.cancelListening(ctx);
+  assert.strictEqual(posted.filter((m) => m.kind === 'note').length, notes);
+  const third = recorded('third');
+  const kept = fakeRecording(async () => ({ file: third, seconds: 5, how: 'warm', readyMs: 100 }));
+  platform.startRecording = () => kept;
+  await assistant.talk(ctx); kept.becomeReady(); await turn();
+  const sent = assistant.talk(ctx); await settle();
+  answer(); await sent; await settle();
+  assert.strictEqual(reachedClaude, 1);
+});
+
+// ---------- reading aloud: no waits between the pieces, to the end (0.9.18) ----------
+// The same person, the same day: "the voice freezes again and again in the middle, takes a rest; make it go
+// evenly, to the end." Pieces of 280 characters, each asked for only when the one before it had been heard,
+// and never more than twelve of them.
+const answerOf = (sentences) => Array.from({ length: sentences }, (_, i) => `Bu ${i + 1}-gap: unda filiallar va xodimlar haqida so'z boradi.`).join(' ');
+
+test('what is read aloud: a short first piece, long ones after it, and all of the answer', () => {
+  const text = answerOf(130); // about 7,500 characters: until 0.9.17 the first 3,360 were read
+  const got = assistant.pieces(text);
+  assert.ok(got[0].length <= 280 && got[1].length <= 900 && got.slice(2).every((p) => p.length <= 2500), got.map((p) => p.length).join(' '));
+  assert.strictEqual(got.join(' ').replace(/\s+/g, ' '), text); // to its last sentence
+  assert.strictEqual(got.length, 5); // four joins where there were twenty-six pieces to wait for
+  assert.deepStrictEqual(assistant.pieces('**Salom.** Mana `kod`:\n```js\nlet a = 1;\n```\nXayr.').join(' ').replace(/\s+/g, ' '), 'Salom. Mana kod: Xayr.');
+  assert.deepStrictEqual(assistant.pieces('Qisqa javob.'), ['Qisqa javob.']);
+});
+
+/** MOOPI's voice and the system's player, steered by the test: what was asked for and what was played, in order. */
+function fakeVoice(t) {
+  const realFetch = global.fetch, realPlay = platform.play;
+  const events = [], players = [];
+  global.fetch = async (url, init) => {
+    const text = JSON.parse(init.body).text;
+    events.push('ask ' + text.slice(0, 12));
+    return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode(text).buffer };
+  };
+  platform.play = (file) => {
+    events.push('play ' + fs.readFileSync(file, 'utf8').slice(0, 12));
+    let end; const done = new Promise((resolve) => { end = resolve; });
+    const player = { file, done, heard: end, stop: () => { player.stopped = true; end(); } };
+    players.push(player);
+    return player;
+  };
+  ctx.assistantVoice = () => true;
+  t.after(() => { assistant.stopSpeaking(); global.fetch = realFetch; platform.play = realPlay; delete ctx.assistantVoice; });
+  return { events, players };
+}
+
+test('an answer is read to its end, and each piece is asked for while the one before it is being heard', async (t) => {
+  const { events, players } = fakeVoice(t);
+  const text = answerOf(130), parts = assistant.pieces(text), head = (i) => parts[i].slice(0, 12);
+  assistant.speak(ctx, text, false);
+  await settle();
+  // The first piece is heard, and the second is already on its way — not asked for only when the first has ended.
+  assert.deepStrictEqual([...events].sort(), ['ask ' + head(0), 'ask ' + head(1), 'play ' + head(0)].sort());
+  assert.match(status.text, /as_reading 1\/5/);
+  for (let i = 0; i < parts.length; i++) {
+    assert.strictEqual(events.filter((e) => e.startsWith('play ')).length, i + 1);
+    assert.strictEqual(events.filter((e) => e.startsWith('ask ')).length, Math.min(i + 2, parts.length)); // one ahead, never all at once
+    players[i].heard(); await settle();
+    assert.strictEqual(fs.existsSync(players[i].file), false); // what was heard is not kept
+  }
+  assert.deepStrictEqual(events.filter((e) => e.startsWith('play ')), parts.map((_, i) => 'play ' + head(i))); // all of it, in order
+  assert.strictEqual(assistant.current(), 'idle');
+});
+
+test('a reading cut short stays cut short: what was already asked for is not played later, nor under the next answer', async (t) => {
+  const { events, players } = fakeVoice(t);
+  const text = answerOf(130), parts = assistant.pieces(text);
+  assistant.speak(ctx, text, false);
+  await settle();
+  assert.strictEqual(events.length, 3); // the first is heard, the second has come
+  assistant.stopSpeaking();
+  await settle();
+  assert.strictEqual(players[0].stopped, true);
+  assert.strictEqual(players.length, 1); // nothing more of it
+  assert.strictEqual(fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith('moopi-say-') && fs.readFileSync(path.join(os.tmpdir(), f), 'utf8').startsWith(parts[1].slice(0, 12))).length, 0);
+  assistant.speak(ctx, 'Yangi javob.', false);
+  await settle();
+  assert.deepStrictEqual(events.slice(3), ['ask Yangi javob.', 'play Yangi javob.']); // only its own words
+  players[1].heard(); await settle();
+  assert.strictEqual(players.length, 2);
+  // An open microphone is never read into: the answer is on the screen.
+  const rec = fakeRecording(async () => { const e = new Error('short'); e.code = 'short'; throw e; });
+  platform.startRecording = () => rec;
+  await assistant.talk(ctx);
+  assistant.speak(ctx, 'Mikrofon ochiq.', false);
+  await settle();
+  assert.strictEqual(players.length, 2);
+  await assistant.talk(ctx);
 });

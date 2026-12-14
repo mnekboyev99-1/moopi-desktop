@@ -54,17 +54,20 @@ function resolve(ctx, view) {
   post(initMessage(ctx));
 }
 function initMessage(ctx) {
-  return { kind: 'init', t: strings(ctx), state: state.phase, caption: state.caption, since: state.heardSince || 0, max: platform.MAX_RECORD_SECONDS, last: LAST_SECONDS };
+  return { kind: 'init', t: strings(ctx), state: state.phase, caption: state.caption, since: state.heardSince || 0, max: platform.MAX_RECORD_SECONDS, last: LAST_SECONDS, cancel: cancellable() };
 }
+/** Is there a recording to throw away: one being made, or one whose words are being turned into text? */
+function cancellable() { return !!state.listening || !!state.hearing; }
 function strings(ctx) {
   const keys = ['as_ready', 'as_listening', 'as_thinking', 'as_claude_thinking', 'as_reading', 'as_speaking', 'as_tap_talk', 'as_tap_stop', 'as_type', 'as_send',
-    'as_screen', 'as_clip', 'as_usage', 'as_replay', 'as_stop', 'as_new', 'as_image', 'as_remove', 'as_answered', 'as_time_left'];
+    'as_screen', 'as_clip', 'as_usage', 'as_replay', 'as_stop', 'as_new', 'as_image', 'as_remove', 'as_answered', 'as_time_left', 'as_cancel'];
   const out = {}; for (const k of keys) out[k] = ctx.t(k); return out;
 }
 
 async function onMessage(ctx, m) {
   if (m.kind === 'ready') post(initMessage(ctx));
   else if (m.kind === 'talk') await talk(ctx);
+  else if (m.kind === 'cancel') await cancelListening(ctx);
   else if (m.kind === 'ask') await askText(ctx, String(m.text || '').trim());
   else if (m.kind === 'screen') await askScreen(ctx);
   else if (m.kind === 'clip') await askClipboard(ctx);
@@ -94,7 +97,7 @@ function phase(ctx, p, caption) {
   state.phase = p; state.caption = caption || '';
   if (p !== 'listening') { state.heardSince = 0; clearInterval(state.clock); state.clock = null; }
   // While it records, the bar counts the time itself from [since]; [max] is where the recording ends.
-  post({ kind: 'state', state: p, caption: state.caption, since: state.heardSince || 0, max: platform.MAX_RECORD_SECONDS, last: LAST_SECONDS });
+  post({ kind: 'state', state: p, caption: state.caption, since: state.heardSince || 0, max: platform.MAX_RECORD_SECONDS, last: LAST_SECONDS, cancel: cancellable() });
   showStatus(ctx);
   vscode.commands.executeCommand('setContext', 'moopi.speaking', p === 'speaking').then(undefined, () => {});
   vscode.commands.executeCommand('setContext', 'moopi.listening', p === 'listening').then(undefined, () => {});
@@ -165,6 +168,9 @@ async function talk(ctx) {
 async function finishListening(ctx, atLimit) {
   const rec = state.listening; if (!rec) return;
   state.listening = null; clearTimeout(state.autoStop); clearTimeout(state.micTimer); state.micStarting = false;
+  // Until the words are in Claude's field the recording can still be thrown away (cancelListening).
+  const hearing = state.hearing = { dropped: false };
+  const over = () => { if (state.hearing === hearing) state.hearing = null; };
   phase(ctx, 'thinking', ctx.t('as_thinking'));
   if (atLimit) vscode.window.showInformationMessage(ctx.t('as_limit').replace('{n}', String(Math.round(platform.MAX_RECORD_SECONDS / 60))));
   ctx.sendState();
@@ -172,11 +178,13 @@ async function finishListening(ctx, atLimit) {
   try {
     const got = await rec.stop(); seconds = got.seconds || 0;
     // How the recorder did, for the next report's log: no words, only times.
-    console.log(`[moopi] recorded ${seconds} s (${got.how || '?'} recorder, ready after ${got.readyMs === null || got.readyMs === undefined ? '?' : got.readyMs} ms${atLimit ? ', ended at the limit' : ''})`);
+    console.log(`[moopi] recorded ${seconds} s (${got.how || '?'} recorder, ready after ${got.readyMs === null || got.readyMs === undefined ? '?' : got.readyMs} ms${atLimit ? ', ended at the limit' : ''}${hearing.dropped ? ', thrown away' : ''})`);
     platform.warmRecorder(); // Windows: the helper for the next recording, if this run has none
-    text = await transcribe(ctx, got.file);
+    if (!hearing.dropped) text = await transcribe(ctx, got.file);
     try { fs.unlinkSync(got.file); } catch (e) {}
   } catch (e) {
+    over();
+    if (hearing.dropped) return; // thrown away meanwhile: whatever went wrong with it is nobody's trouble now
     phase(ctx, 'idle');
     // Let go before anything was recorded (a second tap at once): the person's tap, nothing to report.
     if (e && e.code === 'short') { console.warn('[moopi] listen:', e.message); note(ctx, ctx.t('as_too_short')); return; }
@@ -185,8 +193,32 @@ async function finishListening(ctx, atLimit) {
     else note(ctx, ctx.t(net.voiceAway(e) ? 'as_voice_away' : 'as_nothing_heard')); // not "nothing heard" when the voice service is away
     return;
   }
+  over();
+  if (hearing.dropped) return; // the person said "not this one" while it was being turned into text
   if (!text) { phase(ctx, 'idle'); ctx.noteError('listen', 'empty transcript after ' + seconds + ' s'); note(ctx, seconds < 1 ? ctx.t('as_too_short') : ctx.t('as_nothing_heard')); return; }
   await askText(ctx, text);
+}
+/** "Not this one": the recording is thrown away — nobody hears it, nothing of it reaches Claude. One person,
+ *  13.12.2026: "you press, it goes; there is no cancel. I wanted to stop and say something else — there is
+ *  nowhere to delete it, and pressing again sends it straight into what Claude is thinking about" (his own
+ *  words about it, said beside the open microphone, went to Claude as a message too). While it records, and
+ *  in the moment after the second tap while the words are being turned into text. */
+async function cancelListening(ctx) {
+  const rec = state.listening;
+  if (!rec) {
+    if (!state.hearing) return;
+    state.hearing.dropped = true; state.hearing = null;
+    phase(ctx, 'idle'); ctx.sendState(); note(ctx, ctx.t('as_cancelled'), 'info');
+    return;
+  }
+  state.listening = null; clearTimeout(state.autoStop); clearTimeout(state.micTimer); state.micStarting = false;
+  phase(ctx, 'idle'); ctx.sendState(); note(ctx, ctx.t('as_cancelled'), 'info');
+  try {
+    const got = await rec.stop(); // the recorder is ended as always, so that the next recording finds it in order
+    try { fs.unlinkSync(got.file); } catch (e) {}
+    console.log(`[moopi] recorded ${got.seconds || 0} s (${got.how || '?'} recorder), thrown away`);
+  } catch (e) { /* nothing was recorded, or the recorder failed: there is nothing to throw away */ }
+  platform.warmRecorder();
 }
 /** The recording as text. A connection that dropped or a server fault is tried once more: ten minutes of
  *  somebody's words must not be lost to one bad moment. */
@@ -361,41 +393,68 @@ async function askClipboard(ctx) {
   } catch (e) { ctx.reportError('clip', e); note(ctx, String((e && e.message) || e)); }
 }
 
-// ---------- the voice: sentence by sentence, through MOOPI's voice, cut short on demand ----------
-function sentences(text) {
-  const clean = text.replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>|]/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').trim();
+// ---------- the voice: through MOOPI's voice, without waits between the pieces, to the end, cut short on demand ----------
+// One person, 13.12.2026: "the voice freezes again and again in the middle, takes a rest; make it go evenly,
+// to the end" (1,207 read-aloud requests that week). An answer was read in pieces of 280 characters, each
+// asked for only when the one before it had been heard to its end — a wait of seconds every quarter of a
+// minute, a new player started each time — and never more than twelve of them: a long answer stopped
+// part-way. Now the first piece is short, so the voice starts at once, and the ones after it are long;
+// each is asked for while the one before it is being heard, so the only pause left is the moment a player
+// needs to start — three times in the first five minutes, not twenty. And the answer is read to its end.
+const FIRST_PIECE = 280; // characters: heard within a moment
+const NEXT_PIECE = 900; // asked for while the first is heard (a quarter of a minute)
+const LATER_PIECE = 2500; // each asked for while the one before it is heard (a minute and more)
+const MAX_SPOKEN = 40000; // of one text: what MOOPI's voice takes (the server's own limit)
+/** The text as it is read: no code, no marks of formatting; cut at sentence ends into pieces. */
+function pieces(text) {
+  const clean = text.replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>|]/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').trim().slice(0, MAX_SPOKEN);
   const parts = clean.match(/[^.!?…]+[.!?…]+["»)]?|[^.!?…]+$/g) || [clean];
   const out = []; let cur = '';
-  for (const p of parts) { if ((cur + ' ' + p).length > 280 && cur) { out.push(cur.trim()); cur = p; } else cur += ' ' + p; }
+  const room = () => (out.length === 0 ? FIRST_PIECE : out.length === 1 ? NEXT_PIECE : LATER_PIECE);
+  for (const p of parts) { if ((cur + ' ' + p).length > room() && cur) { out.push(cur.trim()); cur = p; } else cur += ' ' + p; }
   if (cur.trim()) out.push(cur.trim());
   return out.filter((s) => s.length > 1);
+}
+/** One piece as sound: a file to play. */
+async function voiced(ctx, piece) {
+  const r = await fetch(`${ctx.api.base}/voice/speak`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ctx.api.token }, body: JSON.stringify({ text: piece }) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const file = path.join(os.tmpdir(), `moopi-say-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`);
+  fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+  return file;
 }
 function speak(ctx, text, asked) {
   if ((!asked && !ctx.assistantVoice()) || !ctx.api.token) return;
   state.stopSpeech = false;
-  const pieces = sentences(text).slice(0, 12);
-  if (!pieces.length) return;
-  pieces.forEach((piece, i) => {
+  const parts = pieces(text);
+  if (!parts.length) return;
+  // What is asked for belongs to this reading: once it is cut short (stopSpeaking), nothing of it is played —
+  // also not when another reading has begun meanwhile.
+  const run = state.speechRun = state.speechRun || 1;
+  const live = () => run === state.speechRun && !state.stopSpeech && !state.listening; // never into an open microphone: it is on the screen
+  const sounds = [];
+  const sound = (i) => sounds[i] || (sounds[i] = voiced(ctx, parts[i]).then((file) => ({ file }), (error) => ({ error })));
+  const drop = (got) => { if (got && got.file) { try { fs.unlinkSync(got.file); } catch (e) {} } };
+  sound(0); // asked for at once — also while an earlier answer is still being read
+  parts.forEach((piece, i) => {
     state.queue = state.queue.then(async () => {
-      if (state.stopSpeech || state.listening) return; // never into an open microphone: it is on the screen
-      try {
-        const r = await fetch(`${ctx.api.base}/voice/speak`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ctx.api.token }, body: JSON.stringify({ text: piece }) });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const file = path.join(os.tmpdir(), `moopi-say-${Date.now()}.mp3`);
-        fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
-        if (state.stopSpeech) { try { fs.unlinkSync(file); } catch (e) {} return; }
-        phase(ctx, 'speaking', pieces.length > 1 ? `${ctx.t('as_reading')} ${i + 1}/${pieces.length}` : ctx.t('as_reading'));
-        state.speaking = platform.play(file);
-        await state.speaking.done;
-        state.speaking = null;
-        try { fs.unlinkSync(file); } catch (e) {}
-      } catch (e) { ctx.noteError('say', e); if (net.voiceAway(e)) note(ctx, ctx.t('as_voice_away')); }
+      if (!live()) { if (sounds[i]) drop(await sounds[i]); return; }
+      const got = await sound(i);
+      if (got.error) { ctx.noteError('say', got.error); if (net.voiceAway(got.error)) note(ctx, ctx.t('as_voice_away')); return; }
+      if (!live()) { drop(got); return; }
+      if (i + 1 < parts.length) sound(i + 1); // the next one comes while this one is heard
+      phase(ctx, 'speaking', parts.length > 1 ? `${ctx.t('as_reading')} ${i + 1}/${parts.length}` : ctx.t('as_reading'));
+      const player = state.speaking = platform.play(got.file);
+      await player.done;
+      if (state.speaking === player) state.speaking = null;
+      drop(got);
     });
   });
-  state.queue = state.queue.then(() => { if (state.phase === 'speaking') phase(ctx, 'idle'); });
+  state.queue = state.queue.then(() => { if (run === state.speechRun && state.phase === 'speaking') phase(ctx, 'idle'); });
 }
 function stopSpeaking() {
   state.stopSpeech = true;
+  state.speechRun = (state.speechRun || 1) + 1; // what was asked for the reading cut short is not played later
   if (state.speaking) { state.speaking.stop(); state.speaking = null; }
   state.queue = Promise.resolve();
   if (state.phase === 'speaking' && state.getCtx) phase(state.getCtx(), 'idle');
@@ -420,4 +479,4 @@ function listening() { return !!state.listening; }
 function current() { return state.phase; }
 function expecting() { return !!state.expecting && Date.now() - state.expecting < EXPECT_MS; }
 function _view(view) { state.view = view; } // tests only
-module.exports = { init, open, talk, slash, _view, askText, typeToPanel, putInPanel, focusPanel, onTranscript, askScreen, askClipboard, usage, stop, stopSpeaking, newConversation, listening, current, expecting, report };
+module.exports = { init, open, talk, cancelListening, speak, pieces, slash, _view, askText, typeToPanel, putInPanel, focusPanel, onTranscript, askScreen, askClipboard, usage, stop, stopSpeaking, newConversation, listening, current, expecting, report };

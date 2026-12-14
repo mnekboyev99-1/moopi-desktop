@@ -83,8 +83,8 @@ Object.assign(T.ru, {
   open_settings: 'Открыть настройки',
 });
 Object.assign(T.uz, {
-  as_ready: "Tayyorman. Gapiring yoki yozing.", as_listening: "Eshityapman… to‘xtatish uchun yana bosing", as_thinking: "O‘ylayapman…",
-  as_speaking: "Gapiryapman", as_tap_talk: "Gapirish (Ctrl+Alt+M)", as_tap_stop: "To‘xtatish", as_type: "Yoki shu yerga yozing…", as_send: "Yuborish",
+  as_ready: "Tayyorman. Gapiring yoki yozing.", as_listening: "Eshityapman… yuborish uchun yana bosing", as_thinking: "O‘ylayapman…",
+  as_speaking: "Gapiryapman", as_tap_talk: "Gapirish (Ctrl+Alt+M)", as_tap_stop: "Tugatib, yuborish", as_type: "Yoki shu yerga yozing…", as_send: "Yuborish",
   as_screen: "Ekrandan so‘ra", as_clip: "Nusxalaganimni ber", as_stop: "To‘xtat", as_new: "Yangi suhbat",
   as_no_brain: "Claude Code hali o‘rnatilmagan — yordamchi undan keyin ishlaydi.",
   as_image: "Rasm biriktirildi — endi savolingizni ayting yoki yozing",
@@ -95,6 +95,7 @@ Object.assign(T.uz, {
   as_need_mic: "Mac mikrofonga ruxsat bermagan. Ochilgan oynada MOOPI Desktop (yoki VSCodium) ni yoqing va dasturni qayta oching.",
   as_need_screen: "Mac ekranni olishga ruxsat bermagan. Ochilgan oynada «Ekranni yozib olish» ro'yxatida MOOPI Desktop (yoki VSCodium) ni yoqing va dasturni qayta oching.",
   as_too_short: "Juda qisqa — tugmani bosib, gapirib bo'lgach yana bosing.", as_mic_starting: "Mikrofon yoqilmoqda…",
+  as_cancel: "Bekor qilish", as_cancelled: "Yozuv bekor qilindi — hech narsa yuborilmadi.",
   as_not_taken: "Matn Claude’ga yetib bormadi. U nusxalangan: panelga bosib, Ctrl+V qiling.", as_claude_thinking: "Claude o‘ylayapti…", as_reading: "O‘qiyapman…", as_listening_short: "Eshityapman…", as_answered: "Javob Claude panelida",
   as_remove: "Olib tashlash", as_clip_empty: "Buferda hech narsa yo‘q — avval nusxalang", as_open_window: "Yordamchini ochish",
   as_usage: "Limit", as_replay: "Qayta eshitish", as_nothing: "Hali eshitadigan javob yo‘q.", as_usage_sent: "Claude limiti Claude panelida ochildi (5 soatlik va haftalik).", watch_pick: "Kuzatish", watch_reading: "MOOPI o'qiyapti: {f}", watch_failed: "O'qib bo'lmadi: {f}",
@@ -114,8 +115,8 @@ Object.assign(T.uz, {
   memory_other_account: "Bu kompyuterdagi xotira papkasi oldingi akkauntniki, uni chetga olib bo'lmadi (ichidagi fayl boshqa dasturda ochiq). Ikki kishining yozuvlari aralashmasligi uchun xotira hozircha sinxronlanmayapti. MOOPI Desktop'ni yopib, qayta oching.",
 });
 Object.assign(T.ru, {
-  as_ready: "Готов. Говорите или пишите.", as_listening: "Слушаю… нажмите ещё раз, чтобы остановить", as_thinking: "Думаю…",
-  as_speaking: "Говорю", as_tap_talk: "Говорить (Ctrl+Alt+M)", as_tap_stop: "Остановить", as_type: "Или напишите здесь…", as_send: "Отправить",
+  as_ready: "Готов. Говорите или пишите.", as_listening: "Слушаю… нажмите ещё раз, чтобы отправить", as_thinking: "Думаю…",
+  as_speaking: "Говорю", as_tap_talk: "Говорить (Ctrl+Alt+M)", as_tap_stop: "Закончить и отправить", as_type: "Или напишите здесь…", as_send: "Отправить",
   as_screen: "Спросить по экрану", as_clip: "Дать скопированное", as_stop: "Стоп", as_new: "Новый разговор",
   as_no_brain: "Claude Code ещё не установлен — помощник заработает после него.",
   as_image: "Картинка приложена — теперь задайте вопрос",
@@ -126,6 +127,7 @@ Object.assign(T.ru, {
   as_need_mic: "Mac не дал доступ к микрофону. В открывшемся окне включите MOOPI Desktop (или VSCodium) и перезапустите программу.",
   as_need_screen: "Mac не дал доступ к записи экрана. В открывшемся окне в списке «Запись экрана» включите MOOPI Desktop (или VSCodium) и перезапустите программу.",
   as_too_short: "Слишком коротко — нажмите, скажите и нажмите ещё раз.", as_mic_starting: "Включаю микрофон…",
+  as_cancel: "Отмена", as_cancelled: "Запись отменена — ничего не отправлено.",
   as_not_taken: "Текст не дошёл до Claude. Он скопирован: нажмите на панель и вставьте Ctrl+V.", as_claude_thinking: "Claude думает…", as_reading: "Читаю…", as_listening_short: "Слушаю…", as_answered: "Ответ в панели Claude",
   as_remove: "Убрать", as_clip_empty: "В буфере пусто — сначала скопируйте", as_open_window: "Открыть помощника",
   as_usage: "Лимит", as_replay: "Прослушать ещё раз", as_nothing: "Пока нечего прослушать.", as_usage_sent: "Лимит Claude открыт в панели Claude (5-часовой и недельный).", watch_pick: "Отслеживать", watch_reading: "MOOPI читает: {f}", watch_failed: "Не удалось прочитать: {f}",
