@@ -20,20 +20,21 @@ function trusted(dir, home = os.homedir(), read = fs.readFileSync) {
   return false;
 }
 
-/** Does this version of Claude Code ask? Looked for once per version (its one file is 10 MB). */
-function asks(ext, memory, read = fs.readFileSync) {
+/** Does this version of Claude Code ask? Looked for once per version, in every script beside its package.json: what it
+ *  names as its start ("main") is a small start.js that loads extension.js, where the question is (2.1.347, 2.1.348). */
+function asks(ext, memory, read = fs.readFileSync, list = fs.readdirSync) {
   const version = String((ext.packageJSON && ext.packageJSON.version) || '');
   const known = memory.get('moopi.claudeAsksTrust') || {};
   if (known.version === version) return known.asks;
   let found = false;
-  try { found = read(path.join(ext.extensionPath, (ext.packageJSON && ext.packageJSON.main) || 'extension.js'), 'utf8').includes(QUESTION); } catch (e) { return false; }
+  try { found = list(ext.extensionPath).some((name) => name.endsWith('.js') && read(path.join(ext.extensionPath, name), 'utf8').includes(QUESTION)); } catch (e) { return false; }
   memory.update('moopi.claudeAsksTrust', { version, asks: found });
   return found;
 }
 
 /** Before Claude's panel opens: says what it is about to ask, unless it won't. True when it was said. */
-async function explain({ vscode, t, dir, ext, memory, now = Date.now, home, read }) {
-  if (!ext || trusted(dir, home, read) || !asks(ext, memory, read)) return false;
+async function explain({ vscode, t, dir, ext, memory, now = Date.now, home, read, list }) {
+  if (!ext || trusted(dir, home, read) || !asks(ext, memory, read, list)) return false;
   if (now() - (memory.get('moopi.trustToldAt') || 0) < AGAIN_MS) return false;
   await memory.update('moopi.trustToldAt', now());
   await vscode.window.showInformationMessage(t('trust_title'), { modal: true, detail: t('trust_detail').replace('{dir}', dir) }, t('trust_go'));

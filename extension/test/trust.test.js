@@ -8,9 +8,10 @@ const { explain, trusted, asks, QUESTION } = require('../trust.js');
 const DIR = path.join(path.sep, 'home', 'a', 'MOOPI');
 const HOME = path.join(path.sep, 'home', 'a');
 const memory = () => { const m = new Map(); return { get: (k) => m.get(k), update: async (k, v) => { m.set(k, v); } }; };
-const ext = (version = '2.1.347') => ({ extensionPath: '/ext', packageJSON: { version, main: './extension.js' } });
+const ext = (version = '2.1.347') => ({ extensionPath: '/ext', packageJSON: { version, main: './start.js' } });
+const list = () => ['README.md', 'extension.js', 'package.json', 'start.js']; // as Claude Code is on the disk
 function files(projects, code = `x="${QUESTION}"`) {
-  const read = (f) => { read.calls.push(f); if (f.endsWith('.claude.json')) { if (projects === undefined) throw new Error('ENOENT'); return JSON.stringify({ oauthAccount: { emailAddress: 'a@b' }, projects }); } return code; };
+  const read = (f) => { read.calls.push(f); if (f.endsWith('.claude.json')) { if (projects === undefined) throw new Error('ENOENT'); return JSON.stringify({ oauthAccount: { emailAddress: 'a@b' }, projects }); } return f.endsWith('extension.js') ? code : 'require("./extension.js")'; };
   read.calls = []; return read;
 }
 function vscode() { const said = []; return { said, window: { showInformationMessage: async (title, options, ...buttons) => { said.push({ title, options, buttons }); } } }; }
@@ -28,7 +29,7 @@ test('a folder is trusted when it, or one above it, was accepted in Claude Code;
 test('it is explained once before the question, with the folder named, and again only the next day while it is not trusted', async () => {
   const v = vscode(), m = memory(), read = files({});
   let now = 1e12;
-  const ask = () => explain({ vscode: v, t, dir: DIR, ext: ext(), memory: m, now: () => now, home: HOME, read });
+  const ask = () => explain({ vscode: v, t, dir: DIR, ext: ext(), memory: m, now: () => now, home: HOME, read, list });
   assert.strictEqual(await ask(), true);
   assert.deepStrictEqual(v.said, [{ title: 'trust_title', options: { modal: true, detail: 'papka ' + DIR }, buttons: ['trust_go'] }]);
   assert.strictEqual(await ask(), false);
@@ -39,12 +40,12 @@ test('it is explained once before the question, with the folder named, and again
 
 test('nothing is said to one who trusts the folder already, or whose Claude Code does not ask', async () => {
   const v = vscode();
-  assert.strictEqual(await explain({ vscode: v, t, dir: DIR, ext: ext(), memory: memory(), home: HOME, read: files({ [DIR]: { hasTrustDialogAccepted: true } }) }), false);
-  assert.strictEqual(await explain({ vscode: v, t, dir: DIR, ext: ext('2.1.300'), memory: memory(), home: HOME, read: files({}, 'old') }), false);
-  assert.strictEqual(await explain({ vscode: v, t, dir: DIR, ext: undefined, memory: memory(), home: HOME, read: files({}) }), false);
+  assert.strictEqual(await explain({ vscode: v, t, dir: DIR, ext: ext(), memory: memory(), home: HOME, read: files({ [DIR]: { hasTrustDialogAccepted: true } }), list }), false);
+  assert.strictEqual(await explain({ vscode: v, t, dir: DIR, ext: ext('2.1.300'), memory: memory(), home: HOME, read: files({}, 'old'), list }), false);
+  assert.strictEqual(await explain({ vscode: v, t, dir: DIR, ext: undefined, memory: memory(), home: HOME, read: files({}), list }), false);
   assert.deepStrictEqual(v.said, []);
   const m = memory();
-  assert.deepStrictEqual([asks(ext('1'), m, files({}, 'old')), asks(ext('2'), m, files({}))], [false, true]); // a new version is looked at anew
+  assert.deepStrictEqual([asks(ext('1'), m, files({}, 'old'), list), asks(ext('2'), m, files({}), list)], [false, true]); // a new version is looked at anew
 });
 
 test('the answer stays the person\'s: MOOPI writes no trust anywhere, and both languages name both of Claude\'s buttons', () => {
