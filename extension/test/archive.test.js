@@ -80,6 +80,24 @@ test('months of work: run after run the file stays small and everything written 
   }
 });
 
+test('entries written on the other side are put in at their time; an edited or an archived one is not put twice', () => {
+  const e = (d, t, x) => `## ${d} ${t} — ${x} haqida uzun sarlavhali yozuv\n\n- ${x} bo'ldi\n\n`;
+  const A = e('2026-12-16', '19:40', 'ombor'), B = e('2026-12-16', '09:00', 'filial'), C = e('2026-12-14', '10:00', 'shartnoma');
+  const phone = e('2026-12-16', '22:00', 'telefon'), noon = e('2026-12-15', '12:00', 'tushlik');
+  const head = '# Ish kundaligi\n\n';
+  assert.strictEqual(a.merge(head + A + B + C, head + phone + B + noon + C), head + phone + A + B + noon + C);
+  assert.strictEqual(a.merge(head + C + B + A, head + C + noon + B + phone), head + C + noon + B + A + phone); // the newest at the bottom
+  assert.strictEqual(a.merge(head + A + B, head + B.replace("filial bo'ldi", "filial ochildi") + A), null, 'the same entry, edited here');
+  assert.strictEqual(a.merge(head + A, head + A + C, [head + C]), null, 'it is in the archive already');
+  assert.strictEqual(a.merge(head + A, '# Boshqa\n\nmatn\n'), null);
+  assert.strictEqual(a.merge(head, head + A + B), head + A + B);
+  // a bare date begins many entries: told apart by the whole text
+  assert.strictEqual(a.merge('# K\n\n## 2026-12-16\n\nbir\n', '# K\n\n## 2026-12-16\n\nikki\n').split('## 2026-12-16').length, 3);
+  // the last line without its end
+  assert.strictEqual(a.merge('# Q\n\n- 2026-12-15 — biznes qarori: narx oshadi, barcha filialda', '# Q\n\n- 2026-12-14 — eski qaror: ombor soat 9 da ochiladi\n'),
+    '# Q\n\n- 2026-12-15 — biznes qarori: narx oshadi, barcha filialda\n- 2026-12-14 — eski qaror: ombor soat 9 da ochiladi\n');
+});
+
 // ---------- in the folder ----------
 function api0(rows) {
   let clock = Date.parse('2026-12-16T10:00:00Z');
@@ -156,4 +174,41 @@ test('a run cut off after the archives were written, before the file was cut, pu
   await f.sync.sync();
   assert.deepStrictEqual(f.all().sort(), entries(big).sort());
   fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('22:00 on 16.12.2026: MOOPI wrote in the diary on the server while the file here was stuck — both are kept', async () => {
+  for (const size of [160, 60]) { // past the limit, and an ordinary one
+    const f = await folder(decisions(40));
+    const big = decisions(size);
+    const ours = big.replace('- ' + day(0), `- ${day(0)} 21:30 — shu kompyuterda yozilgan qaror\n- ${day(0)}`);
+    const theirs = `- ${day(0)} 22:00 — serverda MOOPI yozgan qaror`;
+    f.api.edit('/memories/qarorlar.md', decisions(40).replace('- ' + day(0), theirs + '\n- ' + day(0)));
+    fs.writeFileSync(f.file, ours);
+    await f.sync.sync();
+    assert.deepStrictEqual(f.logged, []);
+    assert.deepStrictEqual(f.all().sort(), [...entries(ours), theirs].sort());
+    const main = f.api.rows['/memories/qarorlar.md'].content;
+    assert.ok(main.indexOf('serverda MOOPI') < main.indexOf('shu kompyuterda') && main.indexOf('serverda MOOPI') > 0);
+    assert.strictEqual(fs.readFileSync(f.file, 'utf8'), main);
+    const before = JSON.stringify(f.api.rows);
+    await f.sync.sync();
+    assert.strictEqual(JSON.stringify(f.api.rows), before);
+    fs.rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('two computers on one account move the same old entries at the same time: nothing is lost or doubled', async () => {
+  const one = await folder(decisions(80));
+  const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'xotira2-'));
+  const two = new m.MemorySync({ root: root2, api: one.api, store: store() });
+  await two.sync();
+  const file2 = path.join(root2, 'qarorlar.md');
+  const grown = (who, n) => decisions(110).replace('- ' + day(0), Array.from({ length: n }, (_, i) => `- ${day(0)} 2${i}:00 — ${who} kompyuterda yozilgan ${i}-qaror`).join('\n') + '\n- ' + day(0));
+  fs.writeFileSync(one.file, grown('birinchi', 2)); fs.writeFileSync(file2, grown('ikkinchi', 3));
+  old(one.file); old(file2);
+  for (let i = 0; i < 4; i++) { await one.sync.sync(); old(one.file); await two.sync(); old(file2); }
+  const want = new Set([...entries(grown('birinchi', 2)), ...entries(grown('ikkinchi', 3))]);
+  assert.deepStrictEqual(one.all().sort(), [...want].sort());
+  assert.strictEqual(fs.readFileSync(one.file, 'utf8'), fs.readFileSync(file2, 'utf8'));
+  fs.rmSync(one.root, { recursive: true, force: true }); fs.rmSync(root2, { recursive: true, force: true });
 });

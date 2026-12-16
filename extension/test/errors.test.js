@@ -127,3 +127,20 @@ test('the voice service being away is not this window\'s error; other answers an
   assert.equal(calls.filter((c) => c[1] === '/client/errors').length, 2);
 });
 
+
+test('one unanswered "is Claude signed in" changes nothing and is no error; three in a row are (16.12.2026)', async () => {
+  calls = []; network = 'up';
+  const account = require('../claude-account'), real = account.check;
+  const says = ['active', 'unknown', 'unknown', 'active', 'unknown', 'unknown', 'unknown', 'unknown', 'none'];
+  account.check = async () => says.shift();
+  vscode.extensions = { getExtension: () => ({ extensionPath: '/claude', packageJSON: { version: '2.1.348' } }) };
+  const seen = [], errors = [];
+  try {
+    while (says.length) {
+      await ext.refreshClaudeAccount({ ...context, globalState: { get: () => undefined, update: async () => {} } }, api, true); await settle();
+      seen.push(ext.claudeAccountNow()); errors.push(calls.filter((c) => /client\/errors/.test(c[1])).length);
+    }
+  } finally { account.check = real; delete vscode.extensions; }
+  assert.deepEqual(seen, ['active', 'active', 'active', 'active', 'active', 'active', 'unknown', 'unknown', 'none']);
+  assert.deepEqual(errors, [0, 0, 0, 0, 0, 0, 1, 1, 1]);
+});

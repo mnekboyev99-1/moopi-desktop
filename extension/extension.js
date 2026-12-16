@@ -1227,12 +1227,16 @@ function claudeVersion() {
 }
 function pushToApp(msg) { if (appPanel) appPanel.webview.postMessage({ fromMoopiDesktop: true, ...msg }); }
 /** Claude Code's real sign-in on this computer ('active' | 'none' | 'unknown'): the app shows one chat by it. */
-let claudeAccount = 'unknown', claudeAccountAt = 0, claudeAccountSaid = false;
+let claudeAccount = 'unknown', claudeAccountAt = 0, claudeAccountSaid = false, claudeAccountMissed = 0;
 async function refreshClaudeAccount(context, api, force) {
   if (!force && Date.now() - claudeAccountAt < 60000) return;
   claudeAccountAt = Date.now();
   const ext = vscode.extensions.getExtension('Anthropic.claude-code') || vscode.extensions.getExtension('anthropic.claude-code');
   const next = ext ? await claudeAccountCheck.check(ext.extensionPath) : 'none';
+  // One question without an answer (the computer has just woken, Claude Code is being updated — 16.12.2026) changes
+  // nothing and is no error: what was known stays, and it is asked again in a minute. Three in a row are.
+  claudeAccountMissed = next === 'unknown' ? claudeAccountMissed + 1 : 0;
+  if (claudeAccountMissed && claudeAccountMissed < 3) return;
   if (next === 'unknown' && !claudeAccountSaid) { claudeAccountSaid = true; noteError('claudeAccount', new Error('auth status gave no answer')); }
   if (next !== claudeAccount) { claudeAccount = next; sendState(context, api); }
 }
@@ -1241,7 +1245,7 @@ function startClaudeAccount(context, api) {
   ask(true);
   context.subscriptions.push(vscode.window.onDidChangeWindowState((st) => { if (st.focused) ask(false); }));
   let tick = 0; // while signed out, soon after the person signs in; while signed in, now and then
-  const timer = setInterval(() => { tick += 1; if (claudeAccount === 'active' ? tick % 5 === 0 : vscode.window.state.focused) ask(true); }, 60000);
+  const timer = setInterval(() => { tick += 1; if (claudeAccount === 'active' && !claudeAccountMissed ? tick % 5 === 0 : vscode.window.state.focused) ask(true); }, 60000);
   context.subscriptions.push({ dispose: () => clearInterval(timer) });
 }
 /** A person on a subscription whose business passport is still the template: the app offers the introduction. */
@@ -1794,6 +1798,6 @@ function activate(context) {
   context.subscriptions.push({ dispose: () => { clearInterval(timer); clearInterval(watchTimer); } });
 }
 function deactivate() {}
-module.exports = { activate, deactivate, _test: { writeClaudeMd, refreshStart, startFile, noteModel, lookAtModel, modelState, ping, giveFile, checkUpdate, uploadToMoopi, wantsSync, temporaryName, prepareWorkspace, subscriptionNote, writeLocalSettings, parseTurn, morningCheck,
+module.exports = { activate, deactivate, _test: { writeClaudeMd, refreshStart, startFile, noteModel, lookAtModel, modelState, ping, giveFile, checkUpdate, uploadToMoopi, wantsSync, temporaryName, prepareWorkspace, subscriptionNote, writeLocalSettings, parseTurn, refreshClaudeAccount, claudeAccountNow: () => claudeAccount, morningCheck,
   // errors and reports (test/errors.test.js)
   noteError, reportError, sendLogs, takeHeldLogs, logReports, ownErrors, setErrorApi: (api, version) => { errorApi = api; errorExt = version || ''; } } };

@@ -2,8 +2,12 @@
 // grow: one person's reached the 100,000 characters one memory file may have on 16.12.2026 — each had grown by some
 // 15,000 a day — and from then on what Claude wrote in them stayed on that computer. A file that long is not read
 // whole by Claude either. A rule in CLAUDE.md asked Claude to move the old entries itself; it was not followed (602
-// lines where 300 were allowed), so the program does it. Past OVER characters, the oldest entries move into arxiv/<file>-<year-month>.md beside
-// it: whole, unchanged, without any AI. The newest KEEP characters stay, with a line that says where the rest is.
+// lines where 300 were allowed), so the program does it. Past OVER characters, the oldest entries move into
+// arxiv/<file>-<year-month>.md beside it: whole, unchanged, without any AI. The newest KEEP characters stay, with a
+// line that says where the rest is.
+//
+// These files are also written in two places at once (0.9.23): Claude here, MOOPI's own agent on the server. Where
+// both did, the entries only the other side has are put in (merge): an entry is a whole thing, and none is dropped.
 //
 // Pure text in, text out; memory.js reads and writes the folder.
 const DIR = 'arxiv';
@@ -113,4 +117,44 @@ function split(rel, files, { over = OVER, keep = KEEP, part = PART } = {}) {
   return { main, parts };
 }
 
-module.exports = { DIR, LOGS, OVER, KEEP, PART, POINTER, parse, partsOf, split };
+/** A dated file of ours: one of LOGS or an archive. */
+function isLog(rel) { return LOGS.includes(rel) || rel.startsWith(DIR + '/'); }
+/** When an entry is from ("2026-12-16 22:00"; no time: the day's beginning) and which one it is: how it begins.
+ *  The same beginning with another ending is the same entry, edited — when the beginning says more than a date. */
+function when(line) {
+  const m = /(\d{4}-\d{2}-\d{2})(?:[ T]+~?(\d{1,2}):(\d{2}))?/.exec(line);
+  return m[1] + (m[2] ? ' ' + m[2].padStart(2, '0') + ':' + m[3] : '');
+}
+function nameOf(entry) { return entry.split('\n')[0].replace(/\s+/g, ' ').trim().slice(0, 60); }
+
+/** [mine] with the entries only [theirs] has, each at its time's place; null when there are none.
+ *  [beside]: the other dated files here — an entry that stands in one of them is not missing. */
+function merge(mine, theirs, beside = []) {
+  const other = parse(theirs);
+  if (!other) return null;
+  const blocks = parse(mine) || [{ kind: 'head', text: mine }];
+  const have = new Set();
+  for (const e of [blocks, ...beside.map((t) => parse(t) || [])].flatMap(entriesOf)) {
+    have.add(e.text.trim());
+    if (nameOf(e.text).length >= 30) have.add(nameOf(e.text));
+  }
+  const add = entriesOf(other).filter((e) => !have.has(e.text.trim()) && !have.has(nameOf(e.text)));
+  if (!add.length) return null;
+  const here = entriesOf(blocks);
+  const top = newestFirst(here.length > 1 ? here : entriesOf(other));
+  for (const e of add) {
+    const at = when(e.text);
+    let i;
+    if (top) {
+      i = blocks.findIndex((b) => b.kind === 'entry' && when(b.text) <= at);
+      if (i < 0) i = blocks.length;
+    } else {
+      i = blocks.length;
+      while (i > 1 && blocks[i - 1].kind === 'entry' && when(blocks[i - 1].text) > at) i -= 1;
+    }
+    blocks.splice(i, 0, { ...e, text: closed(e.text) });
+  }
+  return blocks.map((b, i) => (i < blocks.length - 1 && b.text ? closed(b.text) : b.text)).join('');
+}
+
+module.exports = { DIR, LOGS, OVER, KEEP, PART, POINTER, parse, partsOf, split, merge, isLog };

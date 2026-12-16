@@ -47,7 +47,8 @@ function localOf(root, rel) { return path.join(root, ...rel.split('/')); }
 /** What to do with each file, from what is here (local: rel → {text, mtime}), what MOOPI has (remote: rel →
  *  {at}) and what both were at the last sync (state: rel → {hash, at}). A file changed on one side goes to
  *  the other; changed on both, this computer's copy wins and MOOPI keeps the other in its history (nothing
- *  is lost: every memory write keeps the earlier version). A file met on both sides for the first time (a
+ *  is lost: every memory write keeps the earlier version) — the diary, the decisions and their archives are
+ *  put together instead, entry by entry (archive.merge). A file met on both sides for the first time (a
  *  folder from before, a reinstall) goes the way of the newer one. */
 function plan(local, remote, state) {
   const ops = [];
@@ -297,7 +298,17 @@ class MemorySync {
       return true;
     }
     if (op.op === 'push') {
-      const text = local[rel].text;
+      let text = local[rel].text;
+      if (op.conflict && archive.isLog(rel)) {
+        const theirs = (await this.api.get('/memory/file?path=' + encodeURIComponent(remoteOf(rel)))).content;
+        const both = archive.merge(text, theirs, Object.keys(local).filter((n) => n !== rel && archive.isLog(n)).map((n) => local[n].text));
+        if (both) {
+          if (fs.readFileSync(file, 'utf8') !== text) { this.again = true; return false; } // Claude wrote in it just now
+          fs.writeFileSync(file, both);
+          text = both; local[rel] = { text, mtime: Date.now() };
+          op = { ...op, conflict: false };
+        }
+      }
       if (text.length > MAX_CHARS) throw new Error('too big for MOOPI memory (' + text.length + ' characters)');
       if (op.conflict) this.log(`memory: ${rel} changed here and in MOOPI; this copy kept, MOOPI's is in its history`);
       await this.api.request('PUT', '/memory/file?source=desktop', { path: remoteOf(rel), content: text });
