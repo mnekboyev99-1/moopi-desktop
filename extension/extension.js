@@ -12,6 +12,7 @@ const morning = require('./morning');
 const claudeAccountCheck = require('./claude-account');
 const update = require('./update');
 const install = require('./install');
+const trust = require('./trust');
 const net = require('./net');
 const claudeModel = require('./model');
 const start = require('./start');
@@ -89,6 +90,8 @@ Object.assign(T.uz, {
   as_no_brain: "Claude Code hali o‘rnatilmagan — yordamchi undan keyin ishlaydi.",
   as_image: "Rasm biriktirildi — endi savolingizni ayting yoki yozing",
   as_nothing_heard: "Hech narsa eshitilmadi — yana urinib ko‘ring", as_failed: "Javob bera olmadim. Claude’ga kirganmisiz? Yana urinib ko‘ring.",
+  trust_title: "Hozir Claude bitta savol beradi", trust_go: "Tushunarli",
+  trust_detail: "Savol inglizcha chiqadi: «Trust this folder in Claude Code?» — «Claude shu papkada ishlashiga ishonasizmi?»\n\nGap kompyuteringizdagi MOOPI papkasi haqida:\n{dir}\nUni MOOPI yaratgan: ichida fayllaringiz va MOOPI'ning Claude uchun sozlamalari turadi. Ishonsangiz, Claude har ochilganda shu sozlamalarni o'qiydi, ular kompyuteringizda buyruq ham ishga tushira oladi.\n\n• Trust folder — ishonaman, Claude ishlayveradi.\n• Don't trust — ishonmayman, Claude bu papkada ishlamaydi.",
   claude_ready: "Claude Code tayyor", claude_installing: "Claude Code o‘rnatilmoqda (150 MB)…", claude_missing: "Claude Code o‘rnatilmagan", claude_failed: "Claude Code o‘rnatilmadi — internetni tekshirib, qayta urinib ko‘ring",
   shot_cancelled: "Ekran rasmi olinmadi", voice_tail: " … davomi ekranda.",
   as_voice_away: "Ovoz xizmati hozir ishlamayapti \u2014 javob ekranda, yozib davom eting.",
@@ -129,6 +132,8 @@ Object.assign(T.ru, {
   as_no_brain: "Claude Code ещё не установлен — помощник заработает после него.",
   as_image: "Картинка приложена — теперь задайте вопрос",
   as_nothing_heard: "Ничего не услышал — попробуйте ещё", as_failed: "Не смог ответить. Вы вошли в Claude? Попробуйте ещё.",
+  trust_title: "Сейчас Claude задаст один вопрос", trust_go: "Понятно",
+  trust_detail: "Вопрос будет на английском: «Trust this folder in Claude Code?» — «Доверяете ли вы этой папке в Claude?»\n\nРечь о папке MOOPI на вашем компьютере:\n{dir}\nЕё создал MOOPI: в ней ваши файлы и настройки MOOPI для Claude. Если вы доверяете, Claude при каждом запуске читает эти настройки, и они могут запускать команды на вашем компьютере.\n\n• Trust folder — доверяю, Claude работает.\n• Don't trust — не доверяю, Claude в этой папке не работает.",
   claude_ready: "Claude Code готов", claude_installing: "Claude Code устанавливается (150 МБ)…", claude_missing: "Claude Code не установлен", claude_failed: "Claude Code не установился — проверьте интернет и повторите",
   shot_cancelled: "Снимок экрана не сделан", voice_tail: " … дальше на экране.",
   as_voice_away: "Голосовой сервис сейчас не работает \u2014 ответ на экране, продолжайте текстом.",
@@ -863,9 +868,15 @@ async function ensureClaude(context, api) {
 }
 
 /** Claude Code's own panel, in the editor area: the chat in the middle of the MOOPI window. */
+let explaining = null; // what Claude is about to ask is being explained: whoever else opens the panel waits for that
 async function openClaude() {
   const ext = vscode.extensions.getExtension('Anthropic.claude-code') || vscode.extensions.getExtension('anthropic.claude-code');
   if (!ext) { if (claudeState !== 'installing' && appCtx) await ensureClaude(appCtx.context, appCtx.api); return; }
+  if (appCtx) {
+    explaining = explaining || trust.explain({ vscode, t, dir: WORKSPACE_DIR, ext, memory: appCtx.context.globalState })
+      .catch((e) => noteError('trust', e)).finally(() => { explaining = null; });
+    await explaining;
+  }
   if (!ext.isActive) { try { await ext.activate(); } catch (e) {} }
   const commands = await vscode.commands.getCommands(true);
   for (const c of ['claude-vscode.sidebar.open', 'claude-vscode.primaryEditor.open', 'claude-vscode.editor.open']) {
