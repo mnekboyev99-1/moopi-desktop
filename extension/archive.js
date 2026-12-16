@@ -1,0 +1,116 @@
+// MOOPI's dated files stay small (0.9.22). kundalik.md (the work diary) and qarorlar.md (decisions) only ever
+// grow: one person's reached the 100,000 characters one memory file may have on 16.12.2026 — each had grown by some
+// 15,000 a day — and from then on what Claude wrote in them stayed on that computer. A file that long is not read
+// whole by Claude either. A rule in CLAUDE.md asked Claude to move the old entries itself; it was not followed (602
+// lines where 300 were allowed), so the program does it. Past OVER characters, the oldest entries move into arxiv/<file>-<year-month>.md beside
+// it: whole, unchanged, without any AI. The newest KEEP characters stay, with a line that says where the rest is.
+//
+// Pure text in, text out; memory.js reads and writes the folder.
+const DIR = 'arxiv';
+const LOGS = ['kundalik.md', 'qarorlar.md'];
+const OVER = 60000;
+const KEEP = 40000;
+const PART = 60000; // one archive file; a busy month has several
+const POINTER = '> Eski yozuvlar arxivda: ';
+const NAMES = { kundalik: 'Ish kundaligi', qarorlar: 'Qarorlar' };
+// "## 2026-12-16 14:20 — ..." or "- **2026-12-16** — ...": an entry begins with its date, at the line's start.
+const ENTRY = /^(#{2,4}|[-*]) (?:\*\*)?\[?(\d{4}-(?:0[1-9]|1[0-2]))-(\d{2})(?!\d)/;
+
+/** The file as its head (title, intro), its dated entries and whatever stands between them under an undated heading.
+ *  Every character of the text is in exactly one block. null when there are no dated entries. */
+function parse(text) {
+  const blocks = [{ kind: 'head', text: '' }];
+  let mark = null; // what this file's entries begin with: '-' or '##'
+  for (const line of text.split(/(?<=\n)/)) {
+    const m = ENTRY.exec(line);
+    if (m && (mark === null || m[1] === mark)) {
+      mark = m[1];
+      blocks.push({ kind: 'entry', month: m[2], date: m[2] + '-' + m[3], text: line });
+      continue;
+    }
+    const h = /^(#{1,6}) /.exec(line);
+    // A heading of the entries' own rank or above, without a date, is a section of its own: it stays where it is.
+    if (h && mark !== null && (!mark.startsWith('#') || h[1].length <= mark.length)) blocks.push({ kind: 'fixed', text: line });
+    else blocks[blocks.length - 1].text += line;
+  }
+  return mark === null ? null : blocks;
+}
+const entriesOf = (blocks) => blocks.filter((b) => b.kind === 'entry');
+/** Are the newest entries at the top? */
+function newestFirst(entries) { return entries[0].date >= entries[entries.length - 1].date; }
+const closed = (t) => (t.endsWith('\n') ? t : t + '\n');
+
+function partName(base, month, n) { return `${DIR}/${base}-${month}${n > 1 ? '-' + n : ''}.md`; }
+/** This file's archives among the folder's names: newest first, each {rel, month, n}. */
+function partsOf(base, names) {
+  const out = [];
+  for (const rel of names) {
+    const m = /^arxiv\/(.+)-(\d{4}-\d{2})(?:-(\d+))?\.md$/.exec(rel);
+    if (m && m[1] === base) out.push({ rel, month: m[2], n: Number(m[3] || 1) });
+  }
+  return out.sort((a, b) => (a.month === b.month ? b.n - a.n : a.month < b.month ? 1 : -1));
+}
+function partHead(base, month, n) {
+  return `# ${NAMES[base] || base} arxivi: ${month}${n > 1 ? `, ${n}-qism` : ''}\n\n` +
+    `(MOOPI ${base}.md dagi eski yozuvlarni bu yerga o'zi ko'chiradi. Yangi yozuv ${base}.md ga yoziladi.)\n\n`;
+}
+
+/** The files to write so that [rel] is small again: {main, parts: rel → text}; null when there is nothing to do.
+ *  [files]: the folder, rel → text (the archives already there are added to). */
+function split(rel, files, { over = OVER, keep = KEEP, part = PART } = {}) {
+  const text = files[rel];
+  if (typeof text !== 'string' || text.length <= over) return null;
+  const blocks = parse(text);
+  if (!blocks) return null;
+  const entries = entriesOf(blocks);
+  if (entries.length < 2) return null;
+  const base = rel.replace(/\.md$/, '');
+  const top = newestFirst(entries);
+  // The newest stay: by date, and within one day by the file's own order.
+  const byAge = entries.map((e, i) => ({ e, i })).sort((a, b) => (a.e.date === b.e.date ? (top ? a.i - b.i : b.i - a.i) : a.e.date < b.e.date ? 1 : -1));
+  let room = keep - blocks.reduce((n, b) => n + (b.kind === 'entry' ? 0 : b.text.length), 0);
+  const stay = new Set();
+  for (const { e } of byAge) {
+    if (stay.size && e.text.length > room) break;
+    stay.add(e); room -= e.text.length;
+  }
+  const leave = byAge.filter(({ e }) => !stay.has(e)).map(({ e }) => e).reverse(); // the oldest first
+  if (!leave.length) return null;
+
+  const parts = {};
+  const had = partsOf(base, Object.keys(files));
+  for (const month of [...new Set(leave.map((e) => e.month))]) {
+    const there = had.filter((p) => p.month === month);
+    // An entry that is there already (a run cut off between two writes, another computer's run) is not put twice.
+    const before = there.map((p) => files[p.rel]).join('\n');
+    const todo = leave.filter((e) => e.month === month && !before.includes(e.text.trim()));
+    let n = there.length ? there[0].n : 1, size = 0, add = [];
+    const flush = () => {
+      if (!add.length) return;
+      const name = partName(base, month, n);
+      const old = files[name] === undefined ? partHead(base, month, n) : files[name];
+      const at = parse(old) ? parse(old)[0].text.length : old.length;
+      const batch = (top ? add.slice().reverse() : add).map((e) => closed(e.text)).join('');
+      parts[name] = top ? closed(old.slice(0, at)) + batch + old.slice(at) : closed(old) + batch;
+      add = [];
+    };
+    size = there.length ? files[there[0].rel].length : 0;
+    for (const e of todo) {
+      if (size && size + e.text.length > part) { flush(); n += 1; size = 0; }
+      add.push(e); size += e.text.length;
+    }
+    flush();
+  }
+
+  const names = partsOf(base, [...new Set([...Object.keys(files), ...Object.keys(parts)])]).map((p) => p.rel);
+  const kept = blocks.filter((b) => b.kind !== 'entry' || stay.has(b));
+  const head = kept[0].text.split('\n').filter((l) => !l.startsWith(POINTER)).join('\n').replace(/\s*$/, '');
+  const main = (head ? head + '\n\n' : '') + POINTER + names.join(', ') + '\n\n' + kept.slice(1).map((b) => closed(b.text)).join('');
+
+  // Nothing is written unless every entry is somewhere, word for word.
+  const all = main + '\n' + names.map((r) => parts[r] || files[r]).join('\n');
+  for (const b of blocks) if (b.kind !== 'head' && !all.includes(b.text.trim())) throw new Error('archive: an entry of ' + rel + ' would be lost');
+  return { main, parts };
+}
+
+module.exports = { DIR, LOGS, OVER, KEEP, PART, POINTER, parse, partsOf, split };

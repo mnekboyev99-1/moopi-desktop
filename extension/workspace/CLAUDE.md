@@ -79,8 +79,10 @@ nomi ro'yxatda turib, sxemasi hali yuklanmagan bo'lsa, avval uni yukla (ToolSear
 - Bir ish tugaganda, foydalanuvchi xayrlashganda yoki uzoq ish yakunlanganda kundalik tepasiga qisqa
   yozuv qo'sh (3–6 qator): sana va vaqt, nima qilindi, nima qaror qilindi, nima kutilmoqda
   («Davom etish: ...»). Fayl bo'lmasa, yarat.
-- Kundalik 300 qatordan oshsa, eng eski yozuvlarni oyi bo'yicha `xotira/kundalik-arxiv/2026-11.md` kabi
-  faylga ko'chir (o'chirma, ko'chir) — kundalikda oxirgi bir oy qolsin.
+- `kundalik.md` va `qarorlar.md` kattalashsa, eski yozuvlarni MOOPI o'zi `xotira/arxiv/` ga oyi bo'yicha
+  ko'chiradi (masalan `arxiv/qarorlar-2026-11.md`) — sen ko'chirma. Eski ish yoki qaror kerak bo'lsa, o'sha
+  yerdan ham qidir. Yangi yozuvni doim asosiy faylga yoz va sanadan boshla: kundalikda `## 2026-11-07 14:30 — ...`,
+  qarorlarda `- 2026-11-07 — ...`.
 - Foydalanuvchining odamlari, narxlari, qoidalari va qarorlari kundalikka emas, mavzu fayllariga va
   `saboqlar.md` ga yoziladi; kundalik faqat «nima bo'ldi» uchun.
 

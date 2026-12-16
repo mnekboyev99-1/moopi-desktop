@@ -13,11 +13,15 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const http = require('http');
+const archive = require('./archive');
 
 const DIR_NAME = 'xotira';
 const REMOTE_ROOT = '/memories/';
 const MAX_CHARS = 100000; // the server's limit for one memory file
 const PULL_EVERY = 60 * 1000;
+const QUIET = 60 * 1000; // a file Claude is writing in is not taken apart under its hands
+const BACKUPS = '.zaxira'; // in the folder, not synced (a dot-folder): the file as it was before its old entries moved
+const BACKUPS_KEPT = 5;
 const NUDGE_AFTER = 4; // the person's messages since Claude last wrote to memory
 const MARK = 'MOOPI eslatmasi:';
 const INDEX = 'MEMORY.md';
@@ -230,11 +234,15 @@ class MemorySync {
     for (const f of listed || []) { const rel = relOf(f.path); if (rel) remote[rel] = { at: String(f.updated_at) }; }
     let local = readLocal(this.root);
     let changedLocal = false;
+    for (const rel of archive.LOGS) {
+      try { if (this.archiveOld(rel, local, remote, s)) local = readLocal(this.root); }
+      catch (e) { this.tellOnce('archive ' + rel, `memory archive ${rel}`, e); }
+    }
     for (const op of plan(local, remote, s.files)) {
       try {
         if (await this.apply(op, local, remote, s)) changedLocal = true;
       } catch (e) {
-        if (!this.failedPaths.has(op.rel + op.op)) { this.failedPaths.add(op.rel + op.op); this.log(`memory ${op.op} ${op.rel}`, e); }
+        this.tellOnce(op.rel + op.op, `memory ${op.op} ${op.rel}`, e);
       }
     }
     await this.save(s);
@@ -243,6 +251,40 @@ class MemorySync {
     const index = path.join(this.root, INDEX);
     const next = indexText(local[INDEX] ? local[INDEX].text : null, local);
     if (next !== null) { fs.writeFileSync(index, next); this.again = true; }
+  }
+  /** A failure is told once in a run, not every minute. */
+  tellOnce(key, where, e) { if (!this.failedPaths.has(key)) { this.failedPaths.add(key); this.log(where, e); } }
+  /** The diary and the decisions, grown long: their oldest entries go into arxiv/ (archive.js). True when the
+   *  folder changed. The file as it was is kept in .zaxira/, the archives are written before the file itself is
+   *  cut, and a stop in between loses nothing: the next run finds the entries there and only cuts. */
+  archiveOld(rel, local, remote, s) {
+    const L = local[rel], R = remote[rel], S = s.files[rel];
+    if (!L || L.text.length <= archive.OVER) return false;
+    const stuck = L.text.length > MAX_CHARS; // it cannot go up as it is
+    // MOOPI (the phone, the server) wrote in it since: that comes down first, or this cut would go over it.
+    if (R && !stuck && (!S || R.at !== S.at)) return false;
+    if (!stuck && Date.now() - L.mtime < QUIET) return false;
+    const files = {};
+    for (const name of Object.keys(local)) files[name] = local[name].text;
+    const done = archive.split(rel, files);
+    if (!done) return false;
+    const file = localOf(this.root, rel);
+    const dir = path.join(this.root, BACKUPS);
+    fs.mkdirSync(dir, { recursive: true });
+    const base = rel.replace(/\.md$/, '') + '-';
+    fs.writeFileSync(path.join(dir, base + new Date().toISOString().replace(/[:.]/g, '-') + '.md'), L.text);
+    for (const name of Object.keys(done.parts)) {
+      const to = localOf(this.root, name);
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.writeFileSync(to, done.parts[name]);
+    }
+    // Claude wrote in it meanwhile: left for the next run.
+    if (fs.readFileSync(file, 'utf8') !== L.text) return true;
+    fs.writeFileSync(file, done.main);
+    const old = fs.readdirSync(dir).filter((n) => n.startsWith(base)).sort().slice(0, -BACKUPS_KEPT);
+    for (const n of old) fs.rmSync(path.join(dir, n), { force: true });
+    this.log(`memory: ${rel} was ${L.text.length} characters, its old entries are in ${Object.keys(done.parts).join(', ') || archive.DIR}`);
+    return true;
   }
   async apply(op, local, remote, s) {
     const { rel } = op;
