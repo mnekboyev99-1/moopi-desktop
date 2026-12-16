@@ -695,17 +695,21 @@ function settings(context) {
   return ownSettings = ownSettings || settingsFile.make({ vscode, keepCopy: (text) => {
     fs.mkdirSync(context.globalStorageUri.fsPath, { recursive: true });
     fs.writeFileSync(path.join(context.globalStorageUri.fsPath, `settings-unsaved-${Date.now()}.json`), text);
-  } });
+  }, note: (line) => { ownErrors.push(`${new Date().toISOString()} settings: ${line}`); } }); // for the log report only: it is being put right
 }
 /** Once; and where the first time left some unwritten (the file was stuck, settings.js), those that are missing. */
 async function applyLayout(context) {
+  // First, at every start: a copy left unsaved by an earlier run goes, also when there is nothing to write now — the
+  // theme is chosen later, and VS Code has put that copy behind the app by then.
+  await settings(context).free().catch((e) => noteError('settings', e));
   const first = context.globalState.get('moopi.layout') !== 5;
   if (!first && context.globalState.get('moopi.layoutWhole')) return;
   const ofClaude = (key) => key.startsWith('claudeCode.'); // not known to the window until Claude Code is installed
   const unset = (key) => (vscode.workspace.getConfiguration().inspect(key) || {}).globalValue === undefined;
   const failed = await settings(context).write(Object.entries(LAYOUT).filter(([key]) => first || (!ofClaude(key) && unset(key))));
   await context.globalState.update('moopi.layout', 5);
-  if (!failed.some((f) => !ofClaude(f.key))) await context.globalState.update('moopi.layoutWhole', true);
+  const missed = failed.find((f) => !f.unknown);
+  if (missed) noteError('layout', missed.error); else await context.globalState.update('moopi.layoutWhole', true);
   await applyTheme(context, context.globalState.get('moopi.theme') || 'dark');
 }
 /** The starter (the package's built-in piece) has just installed this extension and is about to reload the window:
@@ -720,8 +724,7 @@ async function applyTheme(context, mode) {
   await context.globalState.update('moopi.theme', mode);
   const failed = await settings(context).write(mode === 'system' ? [['window.autoDetectColorScheme', true]]
     : [['window.autoDetectColorScheme', false], ['workbench.colorTheme', mode === 'light' ? 'MOOPI Light' : 'MOOPI Dark']]);
-  const wrong = failed.find((f) => !f.busy); // busy: the person is writing in the file; the theme comes with the next start
-  if (wrong) noteError('theme', wrong.error);
+  if (failed.length) noteError(failed[0].busy ? 'theme: the file is open' : 'theme', failed[0].error); // never silently
 }
 
 /** Logs of this window: the extension host's folder (ours and Claude Code's output) and the main logs. */

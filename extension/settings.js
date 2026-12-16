@@ -6,24 +6,35 @@
 // refuses every setting. The way out is to let go of that copy and write again.
 const { isDeepStrictEqual } = require('util');
 
-const START_MS = 60 * 1000; // a copy that is unsaved this early was left by an earlier run, not typed now
+// A copy the person typed in themselves is theirs and is left alone. A tab, or the file being in sight, says nothing
+// about that: VS Code opens every unsaved file by itself a second later, beside MOOPI or behind it, where nobody sees
+// it. 0.9.20 took that tab for the person's, said nothing and changed nothing (the owner's window, 16.12.2026: the app
+// went light, everything around it stayed dark).
 
-function make({ vscode, keepCopy, pause = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
-  const began = now();
-  let last = Promise.resolve();
-  const unsaved = () => vscode.workspace.textDocuments.find((d) => d.isDirty && d.uri.scheme === 'vscode-userdata' && /\/settings\.json$/.test(d.uri.path));
+function make({ vscode, keepCopy, note = () => {}, pause = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  let last = Promise.resolve(), typed = false;
+  const ours = (d) => d.uri.scheme === 'vscode-userdata' && /\/settings\.json$/.test(d.uri.path);
+  const unsaved = () => vscode.workspace.textDocuments.find((d) => d.isDirty && ours(d));
+  vscode.workspace.onDidChangeTextDocument((e) => { // typing changes the file that is in front; the window's own writes do not bring it there
+    const front = vscode.window.activeTextEditor;
+    if (e.contentChanges.length && ours(e.document) && front && String(front.document.uri) === String(e.document.uri)) typed = true;
+  });
+  vscode.workspace.onDidSaveTextDocument((d) => { if (ours(d)) typed = false; });
   const tabsOf = (doc) => vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((tab) => tab.input && tab.input.uri && String(tab.input.uri) === String(doc.uri));
 
-  /** Lets go of the unsaved copy (its text is kept aside first). False: someone is writing in the file, leave it. */
+  /** Lets go of the unsaved copy (its text is kept aside first). False: the person is writing in the file, leave it. */
   async function free() {
     const doc = unsaved();
     if (!doc) return true;
-    if (tabsOf(doc).length && now() - began > START_MS) return false;
+    if (typed) return false;
+    const tab = tabsOf(doc)[0];
+    note(`an unsaved copy stood in the way (${tab ? 'tab in column ' + (tab.group && tab.group.viewColumn) : 'no tab'})`);
     keepCopy(doc.getText());
-    await vscode.window.showTextDocument(doc, { preview: true });
+    await vscode.window.showTextDocument(doc, { preview: true, ...(tab && tab.group && { viewColumn: tab.group.viewColumn }) });
     const shown = vscode.window.activeTextEditor;
     if (shown && String(shown.document.uri) === String(doc.uri)) await vscode.commands.executeCommand('workbench.action.files.revert'); // it reverts whatever is in front
-    if (!unsaved()) for (const tab of tabsOf(doc)) await vscode.window.tabGroups.close(tab);
+    typed = false; // the revert changed the text too
+    if (!unsaved()) for (const t of tabsOf(doc)) await vscode.window.tabGroups.close(t);
     return !unsaved();
   }
 
@@ -40,18 +51,16 @@ function make({ vscode, keepCopy, pause = (ms) => new Promise((r) => setTimeout(
         await pause(250); // the file's newer content, or word of the unsaved copy, is on its way
         if (!(await free())) { busy = true; break; }
       }
-      if (error) failed.push({ key, error, busy });
+      if (error) failed.push({ key, error, busy, unknown: !known });
     }
     return failed;
   }
 
-  /** [[key, value], …] → what could not be written: [{ key, error, busy }]; busy: the person has the file open. */
-  function write(entries) {
-    const run = last.then(() => put(entries));
-    last = run.catch(() => {});
-    return run;
-  }
-  return { write, free };
+  const queued = (work) => { const run = last.then(work); last = run.catch(() => {}); return run; };
+  /** [[key, value], …] → what could not be written: [{ key, error, busy, unknown }]; busy: the person is writing in the
+   *  file, or the copy would not go; unknown: this window has no such setting (another system's, or an extension's). */
+  const write = (entries) => queued(() => put(entries));
+  return { write, free: () => queued(free) };
 }
 
 module.exports = { make };
