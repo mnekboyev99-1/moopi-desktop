@@ -13,6 +13,7 @@ const claudeAccountCheck = require('./claude-account');
 const update = require('./update');
 const install = require('./install');
 const trust = require('./trust');
+const settingsFile = require('./settings');
 const net = require('./net');
 const claudeModel = require('./model');
 const start = require('./start');
@@ -689,27 +690,38 @@ const LAYOUT = {
   'claudeCode.focusView': true,
   'claudeCode.spinnerVerbs': { mode: 'replace', verbs: ["O'ylayapman", "Qarab chiqyapman", "Tayyorlayapman", "Tekshiryapman", "Yozyapman"] },
 };
+let ownSettings = null;
+function settings(context) {
+  return ownSettings = ownSettings || settingsFile.make({ vscode, keepCopy: (text) => {
+    fs.mkdirSync(context.globalStorageUri.fsPath, { recursive: true });
+    fs.writeFileSync(path.join(context.globalStorageUri.fsPath, `settings-unsaved-${Date.now()}.json`), text);
+  } });
+}
+/** Once; and where the first time left some unwritten (the file was stuck, settings.js), those that are missing. */
 async function applyLayout(context) {
-  if (context.globalState.get('moopi.layout') === 5) return;
-  for (const [k, v] of Object.entries(LAYOUT)) {
-    try { await vscode.workspace.getConfiguration().update(k, v, vscode.ConfigurationTarget.Global); } catch (e) {}
-  }
+  const first = context.globalState.get('moopi.layout') !== 5;
+  if (!first && context.globalState.get('moopi.layoutWhole')) return;
+  const ofClaude = (key) => key.startsWith('claudeCode.'); // not known to the window until Claude Code is installed
+  const unset = (key) => (vscode.workspace.getConfiguration().inspect(key) || {}).globalValue === undefined;
+  const failed = await settings(context).write(Object.entries(LAYOUT).filter(([key]) => first || (!ofClaude(key) && unset(key))));
   await context.globalState.update('moopi.layout', 5);
+  if (!failed.some((f) => !ofClaude(f.key))) await context.globalState.update('moopi.layoutWhole', true);
   await applyTheme(context, context.globalState.get('moopi.theme') || 'dark');
+}
+/** The starter (the package's built-in piece) has just installed this extension and is about to reload the window:
+ *  nothing is begun under it. If the reload does not come, the start goes on. */
+async function starterDone() {
+  for (let i = 0; i < 40 && process.env.MOOPI_STARTER === 'installing'; i++) await new Promise((r) => setTimeout(r, 500));
 }
 /** The app's Sozlamalar → Mavzu, for the whole window: Claude's panel, the bar, the frame. 'system' follows the
  *  computer (MOOPI Light by day, MOOPI Dark by night). */
 async function applyTheme(context, mode) {
   mode = ['light', 'dark', 'system'].includes(mode) ? mode : 'dark';
   await context.globalState.update('moopi.theme', mode);
-  const cfg = vscode.workspace.getConfiguration();
-  try {
-    if (mode === 'system') await cfg.update('window.autoDetectColorScheme', true, vscode.ConfigurationTarget.Global);
-    else {
-      await cfg.update('window.autoDetectColorScheme', false, vscode.ConfigurationTarget.Global);
-      await cfg.update('workbench.colorTheme', mode === 'light' ? 'MOOPI Light' : 'MOOPI Dark', vscode.ConfigurationTarget.Global);
-    }
-  } catch (e) { noteError('theme', e); }
+  const failed = await settings(context).write(mode === 'system' ? [['window.autoDetectColorScheme', true]]
+    : [['window.autoDetectColorScheme', false], ['workbench.colorTheme', mode === 'light' ? 'MOOPI Light' : 'MOOPI Dark']]);
+  const wrong = failed.find((f) => !f.busy); // busy: the person is writing in the file; the theme comes with the next start
+  if (wrong) noteError('theme', wrong.error);
 }
 
 /** Logs of this window: the extension host's folder (ours and Claude Code's output) and the main logs. */
@@ -1709,8 +1721,9 @@ function activate(context) {
   context.subscriptions.push(vscode.commands.registerCommand('moopi.openApp', () => openApp(context, api)));
   context.subscriptions.push(vscode.commands.registerCommand('moopi.reloadApp', () => { if (appPanel) appPanel.webview.postMessage({ reload: true }); else openApp(context, api); }));
   (async () => {
+    await starterDone();
     await api.load(); showStatus();
-    await applyLayout(context);
+    await applyLayout(context).catch((e) => noteError('layout', e));
     if (!(await prepareWorkspace(context, api))) return; // the window reloads with ~/MOOPI open
     setTimeout(() => offerToRemoveSiteCopy(context).catch((e) => noteError('siteCopy', e)), 12000);
     startMemory(context, api).catch((e) => noteError('memory', e));
