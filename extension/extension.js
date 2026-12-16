@@ -869,8 +869,14 @@ async function ensureClaude(context, api) {
     try { await vscode.commands.executeCommand('notifications.toggleDoNotDisturbMode'); quiet = true; } catch (e) {}
     try { await vscode.commands.executeCommand('workbench.extensions.installExtension', 'anthropic.claude-code'); }
     finally { if (quiet) await vscode.commands.executeCommand('notifications.toggleDoNotDisturbMode').then(undefined, () => {}); }
+    // The panel opens after the reload (its place exists only then), and Claude's question comes with it: explained
+    // here, before it. On 16.12.2026 the explanation came up in this window and went away with the reload.
+    reloading = true;
+    await context.globalState.update('moopi.claudePanel', true);
+    for (let i = 0; i < 20 && !claudeInstalled(); i++) await new Promise((r) => setTimeout(r, 250));
+    await explainTrust();
     claudeState = 'ready'; if (api) sendState(context, api);
-    setTimeout(() => vscode.commands.executeCommand('workbench.action.reloadWindow'), 1500); // the bar's place (Claude's container) exists after a reload
+    setTimeout(() => { reloading = false; vscode.commands.executeCommand('workbench.action.reloadWindow'); }, 500);
     return true;
   } catch (e) {
     claudeState = 'failed'; if (api) sendState(context, api);
@@ -880,15 +886,20 @@ async function ensureClaude(context, api) {
 }
 
 /** Claude Code's own panel, in the editor area: the chat in the middle of the MOOPI window. */
+let reloading = false; // Claude Code has just been installed: the window reloads, and the panel opens then
 let explaining = null; // what Claude is about to ask is being explained: whoever else opens the panel waits for that
-async function openClaude() {
-  const ext = vscode.extensions.getExtension('Anthropic.claude-code') || vscode.extensions.getExtension('anthropic.claude-code');
+const claudeExtension = () => vscode.extensions.getExtension('Anthropic.claude-code') || vscode.extensions.getExtension('anthropic.claude-code');
+async function explainTrust() {
+  if (!appCtx) return;
+  explaining = explaining || trust.explain({ vscode, t, dir: WORKSPACE_DIR, ext: claudeExtension(), memory: appCtx.context.globalState })
+    .catch((e) => noteError('trust', e)).finally(() => { explaining = null; });
+  await explaining;
+}
+async function openClaude({ explained = false } = {}) {
+  if (reloading) return;
+  const ext = claudeExtension();
   if (!ext) { if (claudeState !== 'installing' && appCtx) await ensureClaude(appCtx.context, appCtx.api); return; }
-  if (appCtx) {
-    explaining = explaining || trust.explain({ vscode, t, dir: WORKSPACE_DIR, ext, memory: appCtx.context.globalState })
-      .catch((e) => noteError('trust', e)).finally(() => { explaining = null; });
-    await explaining;
-  }
+  if (!explained) await explainTrust();
   if (!ext.isActive) { try { await ext.activate(); } catch (e) {} }
   const commands = await vscode.commands.getCommands(true);
   for (const c of ['claude-vscode.sidebar.open', 'claude-vscode.primaryEditor.open', 'claude-vscode.editor.open']) {
@@ -1657,10 +1668,11 @@ async function closeClaudePanel() {
     if (type && /claude/i.test(String(type))) await vscode.window.tabGroups.close(tab).then(undefined, () => {});
   }
 }
-async function setClaudePanel(context, api, open) {
+/** @param again the panel comes back as it was left: Claude, already in its place, has asked what it asks by then. */
+async function setClaudePanel(context, api, open, again = false) {
   await context.globalState.update('moopi.claudePanel', !!open);
   if (!open) return closeClaudePanel();
-  if (await ensureClaude(context, api)) { await openClaude(); if (appPanel) appPanel.reveal(vscode.ViewColumn.One, true); }
+  if (await ensureClaude(context, api)) { await openClaude({ explained: again }); if (appPanel) appPanel.reveal(vscode.ViewColumn.One, true); }
 }
 
 let appCtx = null;
@@ -1761,7 +1773,7 @@ function activate(context) {
       await context.globalState.update('moopi.claudeOnce', true);
       await setClaudePanel(context, api, true);
     };
-    setTimeout(() => { if (context.globalState.get('moopi.claudePanel')) setClaudePanel(context, api, true).catch((e) => noteError('claudePanel', e)); else closeClaudePanel().catch(() => {}); }, 2500);
+    setTimeout(() => { if (context.globalState.get('moopi.claudePanel')) setClaudePanel(context, api, true, true).catch((e) => noteError('claudePanel', e)); else closeClaudePanel().catch(() => {}); }, 2500);
     setTimeout(claudeOnce, 3000);
     context.subscriptions.push(api.onChange(() => setTimeout(claudeOnce, 2500)));
   })();
