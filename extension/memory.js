@@ -244,7 +244,10 @@ function wroteAnswer(input, memoryDir, said, now = Date.now()) {
   if (!input || !['Write', 'Edit', 'MultiEdit'].includes(input.tool_name)) return {};
   const ti = input.tool_input || {};
   if (typeof ti.file_path !== 'string') return {};
-  const norm = (p) => path.resolve(p).replace(/\\/g, '/');
+  // The name as it stands on the disk: Windows takes a path in any case ("C:\\USERS\\...\\REJA.MD" is the same file),
+  // and the file is named to Claude as it is really called.
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch (e) { return path.resolve(p); } };
+  const norm = (p) => real(p).replace(/\\/g, '/');
   const file = norm(ti.file_path), root = norm(memoryDir) + '/';
   if (!file.toLowerCase().startsWith(root.toLowerCase())) return {};
   const rel = file.slice(root.length);
