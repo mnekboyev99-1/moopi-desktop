@@ -212,3 +212,97 @@ test('two computers on one account move the same old entries at the same time: n
   assert.strictEqual(fs.readFileSync(one.file, 'utf8'), fs.readFileSync(file2, 'utf8'));
   fs.rmSync(one.root, { recursive: true, force: true }); fs.rmSync(root2, { recursive: true, force: true });
 });
+
+// ---------- 0.9.24: any file of dated sections ----------
+/** A topic file that became the log of several days' work: its own sections, then dated ones, oldest first.
+ *  A day's section has the same heading however many days the file holds: a longer file is the shorter one, gone on. */
+function guide(days, perDay = 14000, line = 600) {
+  const section = (d) => `## ${day(d)} ~1${d % 10}:00 — ${d} kun oldingi ish\n\n` +
+    Array.from({ length: Math.ceil(perDay / line) }, (_, k) => `- ${d}.${k}: ${words(Math.floor(line / 12), d * 100 + k)}\n`).join('') + '\n';
+  return '# Ish yo‘riqnomasi — 2026-11-06\n\nNima uchun kerak.\n\n## Tamoyillar (2026-12-16)\n\n- 2026-11-06 dan beri: har kuni 10:15\n- qisqa yoziladi\n\n' +
+    Array.from({ length: days }, (_, i) => section(days - 1 - i)).join('') + '## Doimiy qoidalar\n\n1. Birinchi\n2. Ikkinchi\n';
+}
+async function folderOf(rel, text) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xotira-'));
+  const api = api0({ ['/memories/' + rel]: text, '/memories/saboqlar.md': '# Saboqlar\n' });
+  const logged = [];
+  const sync = new m.MemorySync({ root, api, store: store(), log: (where, e) => { if (e) logged.push(where + ': ' + e.message); } });
+  await sync.sync();
+  const base = rel.replace(/\.md$/, '');
+  const sections = (t) => a.parse(t, true).filter((b) => b.kind === 'entry').map((b) => b.text.trim());
+  return { root, api, sync, logged, file: path.join(root, ...rel.split('/')), sections,
+    all: () => Object.entries(api.rows).filter(([p]) => p.includes(base)).flatMap(([, v]) => (a.parse(v.content, true) ? sections(v.content) : [])) };
+}
+
+test('which files may lose their old entries to the archive: dated sections, none in days to come, never the ones read whole', () => {
+  const today = day(0);
+  assert.ok(a.logLike('ish-yoriqnomasi.md', guide(3), today));
+  assert.ok(a.logLike('mijozlar/akmal.md', guide(3), today));
+  assert.ok(a.logLike('qarorlar.md', decisions(3), today), 'the decisions, as before');
+  assert.ok(!a.logLike('narxlar.md', '# Narxlar\n\n- 2026-12-01 — non 6000\n- 2026-11-01 — non 5500\n', today), 'dated lines are facts, not history');
+  assert.ok(!a.logLike('saboqlar.md', guide(3), today));
+  assert.ok(!a.logLike('MEMORY.md', guide(3), today));
+  assert.ok(!a.logLike('arxiv/ish-yoriqnomasi-2026-12.md', guide(3), today));
+  assert.ok(!a.logLike('ochilish-taqvimi/2027-03.md', '# Mart\n\n## 2027-03-01 — ochilish\n\n- lenta\n\n## 2027-03-02 — sotuv\n\n- kassa\n', today), 'a calendar');
+  assert.ok(!a.logLike('odamlar.md', '# Odamlar\n\n## Akmal\n\n- 2026-12-01 kelgan\n', today));
+  // A dated line under a section is that section's: it does not begin an entry of its own.
+  const t = '# X\n\n## Kirish\n\n- 2026-12-01 dan beri\n\n## 2026-12-10 — bir\n\n- 2026-12-09 dagi gap\n\n## 2026-12-11 — ikki\n\nmatn\n';
+  assert.deepStrictEqual(a.parse(t, true).filter((b) => b.kind === 'entry').map((b) => b.text.split('\n')[0]), ['## 2026-12-10 — bir', '## 2026-12-11 — ikki']);
+  assert.strictEqual(a.parse(t, true).map((b) => b.text).join(''), t);
+});
+
+test('19.12.2026 as it was: a topic file that became a log and passed the limit goes up, every section word for word', async () => {
+  const f = await folderOf('ish-yoriqnomasi.md', guide(1, 4000));
+  const big = guide(8);
+  assert.ok(big.length > 100000, String(big.length));
+  fs.writeFileSync(f.file, big);
+  await f.sync.sync();
+  assert.deepStrictEqual(f.logged, []);
+  assert.deepStrictEqual(f.all().sort(), f.sections(big).sort());
+  for (const [p, v] of Object.entries(f.api.rows)) assert.ok(v.content.length < 100000, p);
+  const main = f.api.rows['/memories/ish-yoriqnomasi.md'].content;
+  assert.ok(main.length < a.KEEP + 500, String(main.length));
+  assert.match(main, /## Tamoyillar \(2026-12-16\)\n\n- 2026-11-06 dan beri/, 'its own sections stay, with their dated lines');
+  assert.match(main, /## Doimiy qoidalar\n\n1\. Birinchi/);
+  assert.match(main, /> Eski yozuvlar arxivda: arxiv\/ish-yoriqnomasi-2026-12/);
+  assert.ok(main.includes(`## ${day(0)} `), 'the newest day stays');
+  assert.strictEqual(fs.readFileSync(f.file, 'utf8'), main);
+  assert.match(f.api.rows['/memories/MEMORY.md'].content, /\(arxiv\/ish-yoriqnomasi-2026-12(-\d)?\.md\) — ish-yoriqnomasi arxivi/);
+  assert.strictEqual(fs.readFileSync(path.join(f.root, '.zaxira', fs.readdirSync(path.join(f.root, '.zaxira'))[0]), 'utf8'), big);
+  const before = JSON.stringify(f.api.rows);
+  await f.sync.sync();
+  assert.strictEqual(JSON.stringify(f.api.rows), before, 'nothing more to do');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('a file in a folder of its own is archived beside the others; a calendar and a file of dated lines are left as they are', async () => {
+  const f = await folderOf('mijozlar/akmal.md', guide(1, 4000));
+  const big = guide(6), cal = '# Mart\n\n' + Array.from({ length: 31 }, (_, i) => `## 2027-03-${String(i + 1).padStart(2, '0')} — kun\n\n- ${words(250, i)}\n\n`).join('');
+  const prices = '# Narxlar\n\n' + Array.from({ length: 300 }, (_, i) => `- ${day(i % 40)} — mahsulot ${i}: ${words(20, i)}\n`).join('');
+  assert.ok(cal.length > a.OVER && prices.length > a.OVER);
+  fs.mkdirSync(path.join(f.root, 'ochilish-taqvimi'), { recursive: true });
+  fs.writeFileSync(path.join(f.root, 'ochilish-taqvimi', '2027-03.md'), cal); fs.writeFileSync(path.join(f.root, 'narxlar.md'), prices);
+  fs.writeFileSync(f.file, big);
+  for (const n of [f.file, path.join(f.root, 'ochilish-taqvimi', '2027-03.md'), path.join(f.root, 'narxlar.md')]) old(n);
+  await f.sync.sync();
+  assert.deepStrictEqual(f.logged, []);
+  assert.ok(Object.keys(f.api.rows).some((p) => /^\/memories\/arxiv\/mijozlar\/akmal-2026-1\d(-\d)?\.md$/.test(p)), Object.keys(f.api.rows).join(' '));
+  assert.deepStrictEqual(f.all().sort(), f.sections(big).sort());
+  assert.strictEqual(f.api.rows['/memories/ochilish-taqvimi/2027-03.md'].content, cal);
+  assert.strictEqual(f.api.rows['/memories/narxlar.md'].content, prices);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('a section MOOPI wrote on the server while the file here was past the limit is kept, with this computer\'s', async () => {
+  const f = await folderOf('ish-yoriqnomasi.md', guide(2, 4000));
+  const big = guide(8);
+  const theirs = `## ${day(0)} ~23:30 — serverda MOOPI yozgan bo‘lim\n\n- tungi tartiblash\n`;
+  f.api.edit('/memories/ish-yoriqnomasi.md', guide(2, 4000).replace('## Doimiy qoidalar', theirs + '\n## Doimiy qoidalar'));
+  fs.writeFileSync(f.file, big);
+  await f.sync.sync();
+  assert.deepStrictEqual(f.logged, []);
+  assert.deepStrictEqual(f.all().sort(), [...f.sections(big), theirs.trim()].sort());
+  assert.match(f.api.rows['/memories/ish-yoriqnomasi.md'].content, /serverda MOOPI yozgan/);
+  assert.strictEqual(fs.readFileSync(f.file, 'utf8'), f.api.rows['/memories/ish-yoriqnomasi.md'].content);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});

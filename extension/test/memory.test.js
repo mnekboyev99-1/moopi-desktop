@@ -59,6 +59,12 @@ test("Claude Code's local settings point at the folder and keep the person's own
   assert.deepStrictEqual(s.hooks.Stop, [{ hooks: [{ type: 'command', command: 'echo hi' }] },
     { hooks: [{ type: 'http', url: 'http://127.0.0.1:47822/stop', headers: { 'X-Moopi-Hook': 'tok' }, timeout: 10 }] }]);
   assert.deepStrictEqual(m.localSettings(s, 'http://127.0.0.1:47822/stop', 'tok'), s);
+  // 0.9.24: the hook after a write, beside the person's own; an older address of ours is replaced, not doubled
+  const own = { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo done' }] };
+  const moved = m.localSettings({ hooks: { PostToolUse: [own, { matcher: 'Write|Edit', hooks: [{ type: 'http', url: 'http://127.0.0.1:47821/wrote', headers: { 'X-Moopi-Hook': 'old' } }] }] } }, 'http://127.0.0.1:47823/stop', 'tok');
+  assert.deepStrictEqual(moved.hooks.PostToolUse, [own,
+    { matcher: 'Write|Edit', hooks: [{ type: 'http', url: 'http://127.0.0.1:47823/wrote', headers: { 'X-Moopi-Hook': 'tok' }, timeout: 10 }] }]);
+  assert.deepStrictEqual(s.hooks.PostToolUse, [{ matcher: 'Write|Edit', hooks: [{ type: 'http', url: 'http://127.0.0.1:47822/wrote', headers: { 'X-Moopi-Hook': 'tok' }, timeout: 10 }] }]);
 });
 
 test('the briefing time becomes a UTC cron line', () => {
@@ -200,4 +206,92 @@ test('the Stop hook answers Claude Code on 127.0.0.1, with the token only', asyn
   assert.strictEqual((await post({ transcript_path: file }, 'wrong')).status, 403);
   started.server.close();
   fs.rmSync(projects, { recursive: true, force: true });
+});
+
+// ---------- 0.9.24: what Claude is told at the write ----------
+const filler = (n, seed = 0) => Array.from({ length: n }, (_, i) => 'gap' + seed + '-' + i).join(' ');
+test('after a write into the memory folder Claude is told of a line, a section or a file grown too long — and of nothing else', () => {
+  const today = '2026-12-19';
+  const small = '# Narxlar\n\n- non 6000\n- sut 12000\n';
+  assert.strictEqual(m.writeNote('narxlar.md', small, [small], today), null);
+  // 19.12.2026: one line that Claude went on adding to.
+  const line = '- 2-qadam: ' + filler(900);
+  const file = '# Ish\n\n## 2026-12-18 — ish\n\n- 1-qadam: qisqa\n' + line + '\n- 3-qadam: qisqa\n';
+  assert.ok(line.length > m.LONG_LINE);
+  const added = line.slice(-200);
+  const said = m.writeNote('ish-yoriqnomasi.md', file, [added], today);
+  assert.strictEqual(said.kind, 'line');
+  assert.ok(said.text.startsWith(m.MARK) && said.text.includes('xotira/ish-yoriqnomasi.md') && said.text.includes(String(line.length).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')), said.text);
+  assert.match(said.text, /## 2026-12-19 14:30/);
+  assert.strictEqual(m.writeNote('ish-yoriqnomasi.md', file, ['- 3-qadam: qisqa'], today), null, 'a write elsewhere in the file says nothing of the old long line');
+  assert.strictEqual(m.writeNote('ish-yoriqnomasi.md', file, [file], today).kind, 'line', 'the whole file written at once');
+  // One dated section of many ordinary lines.
+  const section = '## 2026-12-18 — ish\n\n' + Array.from({ length: 80 }, (_, i) => `- ${i}: ${filler(60, i)}\n`).join('');
+  const log = '# Ish\n\n## 2026-12-17 — kecha\n\n- bir\n\n' + section;
+  assert.ok(section.length > m.LONG_ENTRY && log.length < 60000);
+  const e = m.writeNote('ish-yoriqnomasi.md', log, ['- 79: ' + filler(60, 79)], today);
+  assert.strictEqual(e.kind, 'entry');
+  assert.match(e.text, /"## 2026-12-18 — ish" bo'limi/);
+  assert.strictEqual(m.writeNote('ish-yoriqnomasi.md', log, ['- bir'.padEnd(12, ' ') + 'yo‘q'], today), null);
+  assert.strictEqual(m.writeNote('ish-yoriqnomasi.md', log, ['## 2026-12-17 — kecha'], today), null, 'the short section was written in');
+  // A topic file without dates: nothing moves its old part away.
+  const topic = '# Ombor tartibi\n\n' + Array.from({ length: 140 }, (_, i) => `- ${i}: ${filler(60, i)}\n`).join('');
+  assert.ok(topic.length > 60000);
+  const t = m.writeNote('ombor.md', topic, ['- 139: ' + filler(60, 139)], today);
+  assert.strictEqual(t.kind, 'file');
+  assert.match(t.text, /yangi fayl ochiladi/);
+  assert.strictEqual(m.writeNote('saboqlar.md', topic, [topic], today), null);
+  // A long dated file with short sections: the sync moves the old ones by itself.
+  const many = '# K\n\n' + Array.from({ length: 30 }, (_, i) => `## 2026-12-${String(i % 19 + 1).padStart(2, '0')} ~10:0${i % 10} — ish ${i}\n\n- ${filler(300, i)}\n\n`).join('');
+  assert.ok(many.length > 60000);
+  assert.strictEqual(m.writeNote('ish-yoriqnomasi.md', many, ['## 2026-12-19 ~10:08 — ish 18'], today), null);
+  // The archive is not written in.
+  const arch = m.writeNote('arxiv/ish-yoriqnomasi-2026-12-2.md', '# x\n\n## 2026-12-18 — ish\n\n- yangi\n', ['- yangi qator qo‘shildi'], today);
+  assert.strictEqual(arch.kind, 'archive');
+  assert.match(arch.text, /xotira\/ish-yoriqnomasi\.md/);
+});
+
+test('the PostToolUse hook answers for a file of the memory folder only, reads it from the disk, and says a thing once in ten minutes', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moopi-wrote-'));
+  const root = path.join(dir, 'xotira');
+  fs.mkdirSync(path.join(root, 'ish'), { recursive: true });
+  const line = '- qadam: ' + filler(900);
+  const file = path.join(root, 'ish', 'reja.md');
+  fs.writeFileSync(file, '# Reja\n\n' + line + '\n');
+  fs.writeFileSync(path.join(dir, 'boshqa.md'), '# X\n\n' + line + '\n');
+  const said = new Map();
+  const edit = (p, extra = {}) => ({ hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: p, old_string: 'x', new_string: line.slice(-300) }, ...extra });
+  const first = m.wroteAnswer(edit(file), root, said, 1000);
+  assert.strictEqual(first.hookSpecificOutput.hookEventName, 'PostToolUse');
+  assert.ok(first.hookSpecificOutput.additionalContext.includes('xotira/ish/reja.md'));
+  assert.ok(first.hookSpecificOutput.additionalContext.length < 2000);
+  assert.deepStrictEqual(m.wroteAnswer(edit(file), root, said, 1000 + 9 * 60000), {}, 'not again within ten minutes');
+  assert.ok(m.wroteAnswer(edit(file), root, said, 1000 + 11 * 60000).hookSpecificOutput);
+  assert.deepStrictEqual(m.wroteAnswer(edit(path.join(dir, 'boshqa.md')), root, new Map()), {}, 'not a memory file');
+  assert.deepStrictEqual(m.wroteAnswer(edit(path.join(root, '..', 'boshqa.md')), root, new Map()), {});
+  assert.deepStrictEqual(m.wroteAnswer(edit(path.join(root, 'yoq.md')), root, new Map()), {}, 'no such file');
+  assert.deepStrictEqual(m.wroteAnswer({ tool_name: 'Bash', tool_input: { command: 'ls' } }, root, new Map()), {});
+  assert.deepStrictEqual(m.wroteAnswer({ tool_name: 'Write', tool_input: {} }, root, new Map()), {});
+  assert.ok(m.wroteAnswer({ tool_name: 'Write', tool_input: { file_path: file, content: 'what the tool said, not what stands there' } }, root, new Map()).hookSpecificOutput);
+  if (process.platform === 'win32') assert.ok(m.wroteAnswer(edit(file.toUpperCase().replace(/\//g, '\\')), root, new Map()).hookSpecificOutput, 'Windows: another case, backslashes');
+
+  let on = true;
+  // A port of its own: on the one the Stop hook's test has just left, fetch would write into that server's closed line.
+  const port = await new Promise((resolve) => { const s = require('net').createServer(); s.listen(0, '127.0.0.1', () => { const n = s.address().port; s.close(() => resolve(n)); }); });
+  const started = await m.startHookServer({ token: 'tok', memoryDir: root, port, isOn: () => on, log: () => {} });
+  assert.strictEqual(started.port, port);
+  try {
+    const post = (body, token = 'tok') => fetch(`http://127.0.0.1:${started.port}/wrote`, { method: 'POST', headers: { 'X-Moopi-Hook': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await (await post(edit(file))).json();
+    assert.ok(j.hookSpecificOutput.additionalContext.startsWith(m.MARK));
+    assert.deepStrictEqual(await (await post(edit(file))).json(), {}, 'the server remembers what it said');
+    assert.strictEqual((await post(edit(file), 'wrong')).status, 403);
+    const second = path.join(root, 'ish', 'reja-2.md');
+    fs.writeFileSync(second, '# Reja 2\n\n' + line + '\n');
+    on = false;
+    assert.deepStrictEqual(await (await post(edit(second))).json(), {}, 'signed out of MOOPI: nothing is said');
+    on = true;
+    assert.ok((await (await post(edit(second))).json()).hookSpecificOutput);
+  } finally { started.server.close(); }
+  fs.rmSync(dir, { recursive: true, force: true });
 });

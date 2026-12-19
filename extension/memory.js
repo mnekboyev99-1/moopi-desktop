@@ -6,8 +6,9 @@
 // runs on the person's own Claude — no MOOPI key is spent.
 //
 // Three pieces: the folder sync, the settings that point Claude Code at the folder (and switch on its own
-// nightly tidying, auto-dream, where Anthropic offers it), and a Stop hook served on 127.0.0.1 that asks
-// Claude, once, to save what matters when several messages went by without a memory write.
+// nightly tidying, auto-dream, where Anthropic offers it), and two hooks served on 127.0.0.1: Stop asks Claude,
+// once, to save what matters when several messages went by without a memory write; PostToolUse says, right
+// after a write into the folder, that a line, a section or a file has grown too long (0.9.24).
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -23,6 +24,11 @@ const QUIET = 60 * 1000; // a file Claude is writing in is not taken apart under
 const BACKUPS = '.zaxira'; // in the folder, not synced (a dot-folder): the file as it was before its old entries moved
 const BACKUPS_KEPT = 5;
 const NUDGE_AFTER = 4; // the person's messages since Claude last wrote to memory
+// What Claude is told about at the write (19.12.2026: one line of 43,424 characters in a file of 100,718 — Claude
+// had gone on adding to the same line for two days; no archive can take a line apart).
+const LONG_LINE = 3000;
+const LONG_ENTRY = 30000; // one dated section
+const NOTE_EVERY = 10 * 60 * 1000; // the same thing about the same file: not at every write
 const MARK = 'MOOPI eslatmasi:';
 const INDEX = 'MEMORY.md';
 const PORTS = [47821, 47822, 47823, 47824, 47825];
@@ -43,12 +49,18 @@ function remoteOf(rel) { return REMOTE_ROOT + rel; }
 /** The server's times are UTC without a zone mark. */
 function parseAt(at) { const s = String(at || ''); return Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(s) ? s : s + 'Z'); }
 function localOf(root, rel) { return path.join(root, ...rel.split('/')); }
+/** The person's own day, "2026-12-19". */
+function dayOf(now = new Date()) {
+  const two = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
 
 /** What to do with each file, from what is here (local: rel → {text, mtime}), what MOOPI has (remote: rel →
  *  {at}) and what both were at the last sync (state: rel → {hash, at}). A file changed on one side goes to
  *  the other; changed on both, this computer's copy wins and MOOPI keeps the other in its history (nothing
- *  is lost: every memory write keeps the earlier version) — the diary, the decisions and their archives are
- *  put together instead, entry by entry (archive.merge). A file met on both sides for the first time (a
+ *  is lost: every memory write keeps the earlier version) — the diary, the decisions, their archives and
+ *  every other file of dated sections are put together instead, entry by entry (archive.merge). A file met
+ *  on both sides for the first time (a
  *  folder from before, a reinstall) goes the way of the newer one. */
 function plan(local, remote, state) {
   const ops = [];
@@ -167,20 +179,85 @@ function tailLines(file) {
   return lines.filter(Boolean);
 }
 
-/** Claude Code's settings for this folder that make it MOOPI's: the memory folder, auto-dream and the Stop hook,
- *  merged into .claude/settings.local.json (the person's own entries there — permissions they allowed — stay).
- *  autoMemoryDirectory is honoured from the local settings, not from the checked-in settings.json. */
+/** Claude Code's settings for this folder that make it MOOPI's: the memory folder, auto-dream and the two hooks
+ *  (Stop, and PostToolUse after a file was written), merged into .claude/settings.local.json (the person's own
+ *  entries there — permissions they allowed, hooks of their own — stay). autoMemoryDirectory is honoured from the
+ *  local settings, not from the checked-in settings.json. [hookUrl]: the Stop hook's, ".../stop". */
 function localSettings(current, hookUrl, token) {
   const out = { ...(current || {}) };
   out.autoMemoryEnabled = true;
   out.autoMemoryDirectory = '~/MOOPI/' + DIR_NAME;
   out.autoDreamEnabled = true;
   const hooks = { ...(out.hooks || {}) };
-  const ours = (h) => h && h.type === 'http' && /^http:\/\/127\.0\.0\.1:\d+\/stop$/.test(h.url || '') && h.headers && 'X-Moopi-Hook' in h.headers;
-  const others = (hooks.Stop || []).map((g) => ({ ...g, hooks: (g.hooks || []).filter((h) => !ours(h)) })).filter((g) => g.hooks.length);
-  hooks.Stop = [...others, { hooks: [{ type: 'http', url: hookUrl, headers: { 'X-Moopi-Hook': token }, timeout: 10 }] }];
+  const ours = (h) => h && h.type === 'http' && /^http:\/\/127\.0\.0\.1:\d+\/(stop|wrote)$/.test(h.url || '') && h.headers && 'X-Moopi-Hook' in h.headers;
+  const others = (list) => (list || []).map((g) => ({ ...g, hooks: (g.hooks || []).filter((h) => !ours(h)) })).filter((g) => g.hooks.length);
+  const mine = (url) => ({ type: 'http', url, headers: { 'X-Moopi-Hook': token }, timeout: 10 });
+  hooks.Stop = [...others(hooks.Stop), { hooks: [mine(hookUrl)] }];
+  hooks.PostToolUse = [...others(hooks.PostToolUse), { matcher: 'Write|Edit', hooks: [mine(hookUrl.replace(/\/stop$/, '/wrote'))] }];
   out.hooks = hooks;
   return out;
+}
+
+/** What Claude is told right after it wrote into the memory folder, or null: [rel] is the file ("ish/reja.md"),
+ *  [text] what it holds now, [written] the pieces Claude has just put in (a whole file: [text] itself).
+ *  One thing at a time, the one that stops the file from going up first. Said as facts: Claude Code hands the
+ *  words over as a note beside the tool's result, and takes an order there for somebody's trick. */
+function writeNote(rel, text, written, today = dayOf()) {
+  const n = (x) => String(x).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const name = `${DIR_NAME}/${rel}`;
+  const touched = (part) => written.some((w) => w === text || String(w).split('\n').map((l) => l.trim()).some((l) => l.length >= 12 && part.includes(l)));
+  const end = ' Bu eslatma haqida foydalanuvchiga gapirish shart emas.';
+  if (rel.startsWith(archive.DIR + '/')) {
+    const m = /^arxiv\/(.+)-\d{4}-\d{2}(?:-\d+)?\.md$/.exec(rel);
+    return { kind: 'archive', text: `${MARK} ${name} — arxiv fayli: unga MOOPI eski yozuvlarni o'zi ko'chiradi, yangi yozuv u yerga yozilmaydi. ` +
+      `Yangi yozuvning joyi — ${DIR_NAME}/${m ? m[1] : 'asosiy fayl'}.md, yangi sanali bo'lim bilan ("## ${today} 14:30 — nima haqida"). ` +
+      `Arxivdagi bo'limni davom ettirish kerak bo'lsa ham, davomi asosiy faylga yangi bo'lim bo'lib yoziladi.` + end };
+  }
+  const line = text.split('\n').filter((l) => l.length > LONG_LINE && touched(l)).sort((a, b) => b.length - a.length)[0];
+  if (line) {
+    return { kind: 'line', text: `${MARK} ${name} faylida hozir yozilgan qator ${n(line.length)} belgi bo'ldi. Xotira fayllarida har yangi fakt, ` +
+      `qadam yoki natija alohida qatorga yoziladi; bitta qator 1 000 belgidan oshmaydi. Bu qatorga boshqa qo'shilmaydi (uni qayta yozish ham ` +
+      `shart emas): davomi yangi qatordan, yangi kun yoki yangi ish bo'lsa yangi sanali bo'limdan ("## ${today} 14:30 — nima haqida") yoziladi. ` +
+      `Sababi: ${n(MAX_CHARS)} belgidan katta fayl MOOPI'ga chiqmaydi va telefonda ko'rinmaydi.` + end };
+  }
+  const dated = archive.logLike(rel, text, today);
+  if (dated) {
+    const entry = archive.parse(text, archive.bySections(rel)).filter((b) => b.kind === 'entry' && b.text.length > LONG_ENTRY && touched(b.text))
+      .sort((a, b) => b.text.length - a.text.length)[0];
+    if (!entry) return null;
+    return { kind: 'entry', text: `${MARK} ${name} faylida "${entry.text.split('\n')[0].trim().slice(0, 60)}" bo'limi ${n(entry.text.length)} belgi bo'ldi. ` +
+      `Bitta sanali bo'lim ${n(LONG_ENTRY)} belgidan oshmaydi: davomi yangi sanali bo'limga yoziladi ("## ${today} 14:30 — nima haqida"). ` +
+      `Eski sanali bo'limlarni MOOPI o'zi ${DIR_NAME}/${archive.DIR}/ ga ko'chiradi, lekin bitta bo'limni bo'la olmaydi; ` +
+      `${n(MAX_CHARS)} belgidan katta fayl MOOPI'ga chiqmaydi.` + end };
+  }
+  if (text.length > archive.OVER && !archive.WHOLE.includes(rel)) {
+    return { kind: 'file', text: `${MARK} ${name} ${n(text.length)} belgi bo'ldi; ${n(MAX_CHARS)} belgidan katta fayl MOOPI'ga chiqmaydi va telefonda ko'rinmaydi. ` +
+      `Bu faylga yangi material qo'shilmaydi: mavzuning yangi qismi uchun yangi fayl ochiladi (aniq nom bilan) va ${INDEX} ga bir qator yoziladi. ` +
+      `Bor matnni ko'chirish shart emas. Ish davomidagi yozuvlar sanali bo'lim bilan yozilsa ("## ${today} 14:30 — nima haqida"), eskilarini MOOPI o'zi arxivga oladi.` + end };
+  }
+  return null;
+}
+/** The PostToolUse hook's input → the answer for Claude Code ({} when there is nothing to say). [said]: when
+ *  each thing was last said in this run (rel + kind → time). The file is read from the folder: what the tool
+ *  reported is not trusted to be what stands there. */
+function wroteAnswer(input, memoryDir, said, now = Date.now()) {
+  if (!input || !['Write', 'Edit', 'MultiEdit'].includes(input.tool_name)) return {};
+  const ti = input.tool_input || {};
+  if (typeof ti.file_path !== 'string') return {};
+  const norm = (p) => path.resolve(p).replace(/\\/g, '/');
+  const file = norm(ti.file_path), root = norm(memoryDir) + '/';
+  if (!file.toLowerCase().startsWith(root.toLowerCase())) return {};
+  const rel = file.slice(root.length);
+  if (!safeRel(rel)) return {};
+  let text; try { text = fs.readFileSync(path.resolve(ti.file_path), 'utf8'); } catch (e) { return {}; }
+  const written = input.tool_name === 'Write' ? [text]
+    : [ti.new_string, ...(Array.isArray(ti.edits) ? ti.edits.map((e) => e && e.new_string) : [])].filter((w) => typeof w === 'string' && w);
+  const note = writeNote(rel, text, written);
+  if (!note) return {};
+  const key = rel + ' ' + note.kind;
+  if (said.has(key) && now - said.get(key) < NOTE_EVERY) return {};
+  said.set(key, now);
+  return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note.text } };
 }
 
 /** The folder sync for one signed-in account. */
@@ -235,7 +312,9 @@ class MemorySync {
     for (const f of listed || []) { const rel = relOf(f.path); if (rel) remote[rel] = { at: String(f.updated_at) }; }
     let local = readLocal(this.root);
     let changedLocal = false;
-    for (const rel of archive.LOGS) {
+    const today = dayOf();
+    const long = Object.keys(local).filter((rel) => local[rel].text.length > archive.OVER && archive.logLike(rel, local[rel].text, today));
+    for (const rel of long) {
       try { if (this.archiveOld(rel, local, remote, s)) local = readLocal(this.root); }
       catch (e) { this.tellOnce('archive ' + rel, `memory archive ${rel}`, e); }
     }
@@ -255,8 +334,8 @@ class MemorySync {
   }
   /** A failure is told once in a run, not every minute. */
   tellOnce(key, where, e) { if (!this.failedPaths.has(key)) { this.failedPaths.add(key); this.log(where, e); } }
-  /** The diary and the decisions, grown long: their oldest entries go into arxiv/ (archive.js). True when the
-   *  folder changed. The file as it was is kept in .zaxira/, the archives are written before the file itself is
+  /** A dated file grown long — the diary, the decisions, any file of dated sections: its oldest entries go into
+   *  arxiv/ (archive.js). True when the folder changed. The file as it was is kept in .zaxira/, the archives are written before the file itself is
    *  cut, and a stop in between loses nothing: the next run finds the entries there and only cuts. */
   archiveOld(rel, local, remote, s) {
     const L = local[rel], R = remote[rel], S = s.files[rel];
@@ -270,9 +349,10 @@ class MemorySync {
     const done = archive.split(rel, files);
     if (!done) return false;
     const file = localOf(this.root, rel);
-    const dir = path.join(this.root, BACKUPS);
+    // The copy stands where the file does ("mijozlar/akmal.md" → .zaxira/mijozlar/akmal-<time>.md).
+    const kept = localOf(path.join(this.root, BACKUPS), rel.replace(/\.md$/, '') + '-');
+    const dir = path.dirname(kept), base = path.basename(kept);
     fs.mkdirSync(dir, { recursive: true });
-    const base = rel.replace(/\.md$/, '') + '-';
     fs.writeFileSync(path.join(dir, base + new Date().toISOString().replace(/[:.]/g, '-') + '.md'), L.text);
     for (const name of Object.keys(done.parts)) {
       const to = localOf(this.root, name);
@@ -282,7 +362,8 @@ class MemorySync {
     // Claude wrote in it meanwhile: left for the next run.
     if (fs.readFileSync(file, 'utf8') !== L.text) return true;
     fs.writeFileSync(file, done.main);
-    const old = fs.readdirSync(dir).filter((n) => n.startsWith(base)).sort().slice(0, -BACKUPS_KEPT);
+    // This file's copies only: "ish-" is also how the copies of ish-reja.md begin.
+    const old = fs.readdirSync(dir).filter((n) => n.startsWith(base) && /^\d{4}-\d{2}-\d{2}T[\d-]+Z\.md$/.test(n.slice(base.length))).sort().slice(0, -BACKUPS_KEPT);
     for (const n of old) fs.rmSync(path.join(dir, n), { force: true });
     this.log(`memory: ${rel} was ${L.text.length} characters, its old entries are in ${Object.keys(done.parts).join(', ') || archive.DIR}`);
     return true;
@@ -299,9 +380,10 @@ class MemorySync {
     }
     if (op.op === 'push') {
       let text = local[rel].text;
-      if (op.conflict && archive.isLog(rel)) {
+      if (op.conflict && (archive.isLog(rel) || archive.logLike(rel, text, dayOf()))) {
         const theirs = (await this.api.get('/memory/file?path=' + encodeURIComponent(remoteOf(rel)))).content;
-        const both = archive.merge(text, theirs, Object.keys(local).filter((n) => n !== rel && archive.isLog(n)).map((n) => local[n].text));
+        const both = archive.merge(text, theirs, Object.keys(local).filter((n) => n !== rel && archive.isLog(n)).map((n) => local[n].text),
+          archive.bySections(rel));
         if (both) {
           if (fs.readFileSync(file, 'utf8') !== text) { this.again = true; return false; } // Claude wrote in it just now
           fs.writeFileSync(file, both);
@@ -341,19 +423,23 @@ class MemorySync {
 /** The extension's server on 127.0.0.1, for Claude Code only (this installation's token in every request):
  *  /stop — the Stop hook: Claude Code posts the hook's input (the session's transcript path) and gets back, at
  *  most once per few messages, a request to save what matters; the transcript is read only from Claude Code's
- *  own folder. /mcp — MOOPI's tools (bridge.js). */
+ *  own folder. /wrote — the PostToolUse hook, after Write or Edit: a note for Claude when what it wrote into the
+ *  memory folder has grown too long (writeNote). /mcp — MOOPI's tools (bridge.js). */
 function startHookServer({ token, memoryDir, port, isOn, log, mcp }) {
   const projects = path.join(os.homedir(), '.claude', 'projects');
+  const said = new Map();
   const handle = (req, res) => {
     const send = (code, obj) => { const b = JSON.stringify(obj); res.writeHead(code, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(b) }); res.end(b); };
     if (req.headers['x-moopi-hook'] !== token) return send(403, {});
     if (mcp && req.url.split('?')[0] === '/mcp') return mcp(req, res); // bridge.js: MOOPI's tools for Claude
-    if (req.method !== 'POST' || req.url !== '/stop') return send(404, {});
+    if (req.method !== 'POST' || !['/stop', '/wrote'].includes(req.url)) return send(404, {});
     let body = '';
-    req.on('data', (c) => { body += c; if (body.length > 1e6) req.destroy(); });
+    // A whole file written at once comes in the input: larger than the Stop hook's.
+    req.on('data', (c) => { body += c; if (body.length > 8e6) req.destroy(); });
     req.on('end', () => {
       try {
         const input = JSON.parse(body || '{}');
+        if (req.url === '/wrote') return send(200, isOn() ? wroteAnswer(input, memoryDir, said) : {});
         if (input.stop_hook_active || !isOn()) return send(200, {});
         const file = path.resolve(String(input.transcript_path || ''));
         if (!file.endsWith('.jsonl') || !file.startsWith(path.resolve(projects) + path.sep)) return send(200, {});
@@ -389,5 +475,5 @@ function cronFor(hhmm, timeZone, now = new Date()) {
   return `${total % 60} ${Math.floor(total / 60)} * * *`;
 }
 
-module.exports = { DIR_NAME, MARK, NUDGE_AFTER, INDEX, hash, relOf, safeRel, plan, readLocal, indexText, titleOf, isMemoryWrite,
-  isPersonsMessage, messagesSinceMemory, nudgeText, localSettings, MemorySync, startHookServer, cronFor, tailLines };
+module.exports = { DIR_NAME, MARK, NUDGE_AFTER, INDEX, LONG_LINE, LONG_ENTRY, hash, relOf, safeRel, plan, readLocal, indexText, titleOf, isMemoryWrite,
+  isPersonsMessage, messagesSinceMemory, nudgeText, localSettings, writeNote, wroteAnswer, dayOf, MemorySync, startHookServer, cronFor, tailLines };

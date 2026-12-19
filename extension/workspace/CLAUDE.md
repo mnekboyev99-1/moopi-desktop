@@ -86,6 +86,17 @@ nomi ro'yxatda turib, sxemasi hali yuklanmagan bo'lsa, avval uni yukla (ToolSear
 - Foydalanuvchining odamlari, narxlari, qoidalari va qarorlari kundalikka emas, mavzu fayllariga va
   `saboqlar.md` ga yoziladi; kundalik faqat «nima bo'ldi» uchun.
 
+## Xotira fayllari kichik turadi
+
+- Har yangi fakt, qadam yoki natija — alohida qator. Bor qatorga qo'shib boraverma: bitta qator 1 000
+  belgidan oshmasin.
+- Bir necha kun davom etadigan ishning yozuvlarini mavzu faylida sanali bo'lim bilan yoz
+  (`## 2026-11-07 14:30 — nima haqida`). Bunday faylning ham eski bo'limlarini MOOPI o'zi `xotira/arxiv/` ga
+  ko'chiradi: hech narsa o'chmaydi, qayerdaligi fayl tepasida yoziladi. Bo'lim uzayib ketsa (30 000 belgi),
+  davomini yangi sanali bo'limdan yoz. Arxiv fayllariga yozma: yangi yozuv doim asosiy faylga yoziladi.
+- 100 000 belgidan katta fayl MOOPI'ga chiqmaydi va telefonda ko'rinmaydi. Sanasiz mavzu fayli 60 000
+  belgidan oshsa, mavzuning yangi qismi uchun yangi fayl och va `MEMORY.md` ga bir qator yoz.
+
 ## Qoidalar
 
 - Foydalanuvchi qaysi tilda yozsa, shu tilda javob ber. Sukut bo'yicha o'zbek tili (lotin). Tabiiy, sodda, hurmatli.
