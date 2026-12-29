@@ -447,7 +447,9 @@ function onTranscript(ctx, turn) {
   if (turn.role === 'user' && turn.text) said(turn.text, '');
   else if (turn.role === 'assistant' && turn.text) { state.answer = ((state.answer ? state.answer + '\n\n' : '') + turn.text).slice(-SHOWN_CHARS); post({ kind: 'answer', text: state.answer }); }
   if (turn.role === 'assistant' && turn.text) ctx.context.globalState.update('moopi.lastAnswer', String(turn.text).slice(0, 6000));
-  if (turn.role !== 'assistant' || !expecting()) return false;
+  // An answer written before this window started is on the screen, never read aloud: a resumed conversation
+  // brings its old answers into a new transcript file (0.9.25).
+  if (turn.role !== 'assistant' || turn.old || !expecting()) return false;
   if (ctx.assistantVoice() && ctx.api.token) { speak(ctx, turn.text); return true; }
   phase(ctx, 'idle', ctx.t('as_answered'));
   return false;
@@ -491,6 +493,7 @@ const FIRST_PIECE = 280; // characters: heard within a moment
 const NEXT_PIECE = 900; // asked for while the first is heard (a quarter of a minute)
 const LATER_PIECE = 2500; // each asked for while the one before it is heard (a minute and more)
 const MAX_SPOKEN = 40000; // of one text: what MOOPI's voice takes (the server's own limit)
+const AWAY_NOTE_MS = 30 * 60 * 1000; // an answer nobody waited for: "the voice is away" said at most this often
 /** The text as it is read: no code, no marks of formatting; cut at sentence ends into pieces. */
 function pieces(text) {
   const clean = text.replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>|]/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').trim().slice(0, MAX_SPOKEN);
@@ -509,8 +512,12 @@ async function voiced(ctx, piece) {
   fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
   return file;
 }
-function speak(ctx, text, asked) {
-  if ((!asked && !ctx.assistantVoice()) || !ctx.api.token) return;
+// One voice (0.9.25). One person, 28.12.2026, in a video: two voices at once, and the bar's Stop stopped
+// neither. Answers nobody waited for were read by a player of their own in extension.js, beside this one and
+// out of its reach. Now every reading comes here: [plain] is such an answer (the read-aloud switch, checked by
+// the caller); it waits for the reading before it, and Stop and "Qayta eshitish" cut it like any other.
+function speak(ctx, text, asked, plain) {
+  if ((!asked && !plain && !ctx.assistantVoice()) || !ctx.api.token) return;
   state.stopSpeech = false;
   const parts = pieces(text);
   if (!parts.length) return;
@@ -526,7 +533,11 @@ function speak(ctx, text, asked) {
     state.queue = state.queue.then(async () => {
       if (!live()) { if (sounds[i]) drop(await sounds[i]); return; }
       const got = await sound(i);
-      if (got.error) { ctx.noteError('say', got.error); if (net.voiceAway(got.error)) note(ctx, ctx.t('as_voice_away')); return; }
+      if (got.error) {
+        ctx.noteError('say', got.error);
+        if (net.voiceAway(got.error) && (!plain || Date.now() - (state.awaySaid || 0) > AWAY_NOTE_MS)) { state.awaySaid = Date.now(); note(ctx, ctx.t('as_voice_away')); }
+        return;
+      }
       if (!live()) { drop(got); return; }
       if (i + 1 < parts.length) sound(i + 1); // the next one comes while this one is heard
       phase(ctx, 'speaking', parts.length > 1 ? `${ctx.t('as_reading')} ${i + 1}/${parts.length}` : ctx.t('as_reading'));
@@ -539,11 +550,15 @@ function speak(ctx, text, asked) {
   state.queue = state.queue.then(() => { if (run === state.speechRun && state.phase === 'speaking') phase(ctx, 'idle'); });
 }
 function stopSpeaking() {
+  hush();
+  if (state.phase === 'speaking' && state.getCtx) phase(state.getCtx(), 'idle');
+}
+/** Silence at once, with nothing said on the screen: also when the window is going (extension.js deactivate). */
+function hush() {
   state.stopSpeech = true;
   state.speechRun = (state.speechRun || 1) + 1; // what was asked for the reading cut short is not played later
-  if (state.speaking) { state.speaking.stop(); state.speaking = null; }
+  if (state.speaking) { try { state.speaking.stop(); } catch (e) {} state.speaking = null; }
   state.queue = Promise.resolve();
-  if (state.phase === 'speaking' && state.getCtx) phase(state.getCtx(), 'idle');
 }
 
 /** Claude's last answer once more, read aloud (owner, 09.11.2026), whatever the read-aloud setting says: they asked. */
@@ -566,4 +581,4 @@ function current() { return state.phase; }
 function expecting() { return !!state.expecting && Date.now() - state.expecting < EXPECT_MS; }
 function _view(view) { state.view = view; } // tests only
 function _big(panel) { state.big = panel; } // tests only
-module.exports = { init, open, openBig, talk, cancelListening, hear, speak, pieces, slash, _view, _big, askText, typeToPanel, putInPanel, focusPanel, onTranscript, askScreen, askClipboard, usage, stop, stopSpeaking, newConversation, listening, current, expecting, report };
+module.exports = { init, open, openBig, talk, cancelListening, hear, speak, pieces, slash, _view, _big, askText, typeToPanel, putInPanel, focusPanel, onTranscript, askScreen, askClipboard, usage, stop, stopSpeaking, hush, newConversation, listening, current, expecting, report };

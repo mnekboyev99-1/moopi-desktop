@@ -416,13 +416,37 @@ async function copyImage(file) {
 }
 
 // ---------- sound: an MP3 through the system's own player; the handle lets a voice be cut short ----------
-function play(file) {
+// The player is a process of its own, and nothing ends it with the window by itself: one person, 28.12.2026,
+// heard a reading go on after the window had started afresh, beside the new one and out of every Stop's reach.
+// Now it ends when [owner] (the extension's process) is gone, closed or not (0.9.25). On Windows the script
+// itself looks every fifth of a second; on the Mac a small watcher beside it, gone with the player.
+/** The Windows player: plays [file] to its end, or until [owner] has exited. A file that never opens is let go
+ *  after 20 s (until 0.9.24 it waited for ever, and every reading after it with it). */
+function playScript(file, owner) {
+  return [
+    'Add-Type -AssemblyName PresentationCore',
+    `try { $o = [Diagnostics.Process]::GetProcessById(${Number(owner)}) } catch { $o = $null }`,
+    'function Gone { try { return ($o -ne $null) -and $o.HasExited } catch { return $false } }',
+    `$p = New-Object System.Windows.Media.MediaPlayer; $p.Open([Uri]${JSON.stringify(file)}); Start-Sleep -m 300; $p.Play()`,
+    '$i = 0; while (-not $p.NaturalDuration.HasTimeSpan) { if ((Gone) -or $i -ge 200) { $p.Close(); exit }; Start-Sleep -m 100; $i++ }',
+    '$end = [DateTime]::Now.AddMilliseconds($p.NaturalDuration.TimeSpan.TotalMilliseconds + 300)',
+    'while ([DateTime]::Now -lt $end -and -not (Gone)) { Start-Sleep -m 200 }',
+    '$p.Close()',
+  ].join('; ');
+}
+function play(file, owner = process.pid) {
   let child;
   if (MAC) child = cp.spawn('/usr/bin/afplay', [file]);
-  else if (WIN) child = cp.spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName PresentationCore; $p = New-Object System.Windows.Media.MediaPlayer; $p.Open([Uri]${JSON.stringify(file)}); Start-Sleep -m 300; $p.Play(); while (-not $p.NaturalDuration.HasTimeSpan) { Start-Sleep -m 100 }; Start-Sleep -m ([int]$p.NaturalDuration.TimeSpan.TotalMilliseconds + 300); $p.Close()`], { windowsHide: true });
+  else if (WIN) child = cp.spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', playScript(file, owner)], { windowsHide: true });
   else child = cp.spawn('sh', ['-c', `mpg123 -q "${file}" || ffplay -nodisp -autoexit -loglevel quiet "${file}"`]);
+  let watcher = null;
+  if (MAC && child.pid) {
+    watcher = cp.spawn('/bin/sh', ['-c', `while kill -0 ${Number(owner)} 2>/dev/null && kill -0 ${child.pid} 2>/dev/null; do sleep 0.3; done; kill ${child.pid} 2>/dev/null`], { stdio: 'ignore' });
+    watcher.on('error', () => {});
+  }
   const done = new Promise((resolve) => { child.on('exit', resolve); child.on('error', resolve); });
-  return { done, stop: () => { try { child.kill(); } catch (e) {} } };
+  done.then(() => { if (watcher) { try { watcher.kill(); } catch (e) {} } });
+  return { done, pid: child.pid, stop: () => { try { child.kill(); } catch (e) {} } };
 }
 
 // ---------- the window to the front (after a hotkey from elsewhere) ----------
@@ -674,4 +698,4 @@ async function pressEnter() {
   throw new Error('typing: unsupported platform');
 }
 function openAccessibility() { if (MAC) cp.execFile('/usr/bin/open', ['x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'], () => {}); }
-module.exports = { WIN, MAC, openCommand, openLink, startRecording, recordingVerdict, wavPieces, RECORD_PS, WARM_PS, MAX_RECORD_SECONDS, warmRecorder, stopWarmRecorder, configureWarm, _resetWarm, screenshot, clipboardImage, copyImage, play, activateWindow, openPrivacy, openAccessibility, explorerMenu, startHotkey, parseHotkey, pasteAndEnter, pasteAndEnterPlain, pressEnter, pressEnterPlain, frontState, bringOwnToFront, ownApp, _setOwn, ps, run };
+module.exports = { WIN, MAC, openCommand, openLink, startRecording, recordingVerdict, wavPieces, RECORD_PS, WARM_PS, MAX_RECORD_SECONDS, warmRecorder, stopWarmRecorder, configureWarm, _resetWarm, screenshot, clipboardImage, copyImage, play, playScript, activateWindow, openPrivacy, openAccessibility, explorerMenu, startHotkey, parseHotkey, pasteAndEnter, pasteAndEnterPlain, pressEnter, pressEnterPlain, frontState, bringOwnToFront, ownApp, _setOwn, ps, run };

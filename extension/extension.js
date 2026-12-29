@@ -465,9 +465,9 @@ function startSync(context, api) {
 }
 
 /** Claude's answers read aloud: the extension follows Claude Code's own transcript of this workspace
- *  (~/.claude/projects/<folder>/*.jsonl, written by the unmodified binary), sends each new answer's text to
- *  MOOPI's voice (the user's chosen voice, a small API cost) and plays it with the system player. */
-const voice = { on: false, queue: Promise.resolve(), player: null, offsets: new Map(), watcher: null, started: 0 };
+ *  (~/.claude/projects/<folder>/*.jsonl, written by the unmodified binary) and reads each new answer with the
+ *  bar's one voice (assistant.speak: MOOPI's voice, the user's chosen one, a small API cost). */
+const voice = { on: false, offsets: new Map(), watcher: null, started: 0 };
 function transcriptDir() {
   const folder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
   if (!folder) return null;
@@ -484,9 +484,18 @@ function readNewLines(file) {
   voice.offsets.set(file, from + Buffer.byteLength(text.slice(0, cut + 1)));
   return text.slice(0, cut).split('\n').filter(Boolean);
 }
-function turnsIn(lines) {
+/** The turns in new transcript lines; one written before [since] (this window's start) is marked old: it is
+ *  shown, never read aloud (0.9.25). One person, 28.12.2026: at every start of the window, answers of the 24th
+ *  and the 27th were read again. Claude's panel, resuming a conversation, writes it into a new transcript file
+ *  with each turn's own time; a file new to this window is read from its start, so the old answers came as new.
+ *  A turn without its time is taken as new, as before. */
+function turnsIn(lines, since) {
   const out = [];
-  for (const line of lines) { const t = parseTurn(line); if (t) out.push(t); }
+  for (const line of lines) {
+    const t = parseTurn(line); if (!t) continue;
+    if (Date.parse(t.at) < since) t.old = true; // NaN (no time) is never less
+    out.push(t);
+  }
   return out;
 }
 function answersIn(lines) {
@@ -501,6 +510,16 @@ function answersIn(lines) {
   }
   return out;
 }
+/** New lines of the panel's transcript: the model that answered, the bar's view, and each new answer read aloud. */
+function heard(context, api, lines) {
+  const ctx = assistantContext(context, api);
+  const served = claudeModel.lastModel(lines);
+  if (served) noteModel(context, api, served);
+  for (const turn of turnsIn(lines, voice.started)) {
+    const spoken = assistant.onTranscript(ctx, turn);
+    if (turn.role === 'assistant' && !turn.old && !spoken && voice.on) speak(context, api, turn.text);
+  }
+}
 function startVoiceWatch(context, api) {
   const dir = transcriptDir(); if (!dir || voice.watcher) return;
   voice.started = Date.now();
@@ -509,14 +528,7 @@ function startVoiceWatch(context, api) {
     voice.watcher = fs.watch(dir, (ev, name) => {
       if (!name || !name.endsWith('.jsonl')) return;
       syncTranscript(context, api, path.join(dir, name));
-      const ctx = assistantContext(context, api);
-      const lines = readNewLines(path.join(dir, name));
-      const served = claudeModel.lastModel(lines);
-      if (served) noteModel(context, api, served);
-      for (const turn of turnsIn(lines)) {
-        const spoken = assistant.onTranscript(ctx, turn);
-        if (turn.role === 'assistant' && !spoken && voice.on) speak(context, api, turn.text);
-      }
+      heard(context, api, readNewLines(path.join(dir, name)));
     });
     context.subscriptions.push({ dispose: () => { try { voice.watcher.close(); } catch (e) {} } });
   } catch (e) { noteError('voiceWatch', e); }
@@ -532,33 +544,14 @@ function speak(context, api, text) {
     const cut = say.slice(0, 520); const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
     say = (end > 200 ? cut.slice(0, end + 1) : cut) + t('voice_tail');
   }
-  voice.queue = voice.queue.then(async () => {
-    if (!voice.on) return;
-    try {
-      const r = await fetch(`${api.base}/voice/speak`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + api.token }, body: JSON.stringify({ text: say }) });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const file = path.join(require('os').tmpdir(), `moopi-say-${Date.now()}.mp3`);
-      fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
-      await playFile(file);
-      try { fs.unlinkSync(file); } catch (e) {}
-    } catch (e) { noteError('speak', e); if (net.voiceAway(e)) sayVoiceAway(); }
-  });
-}
-/** The voice service is away: one line in the status bar, at most every half hour — the answer is on the screen. */
-let voiceAwaySaid = 0;
-function sayVoiceAway() {
-  if (Date.now() - voiceAwaySaid < 30 * 60 * 1000) return;
-  voiceAwaySaid = Date.now();
-  vscode.window.setStatusBarMessage(t('as_voice_away'), 10000);
-}
-function playFile(file) {
-  const p = platform.play(file); voice.player = p;
-  return p.done.then(() => { voice.player = null; });
+  // The bar's one voice: after the reading before it, never beside it; its Stop and "Qayta eshitish" cut this too.
+  // The voice service away is said there, at most every half hour — the answer is on the screen.
+  assistant.speak(assistantContext(context, api), say, false, true);
 }
 function setVoice(context, on) {
   voice.on = on; context.globalState.update('moopi.voice', on);
   if (voice.api) sendState(context, voice.api);
-  if (!on && voice.player) { try { voice.player.stop(); } catch (e) {} }
+  if (!on) assistant.stopSpeaking();
   vscode.window.setStatusBarMessage(t(on ? 'voice_on' : 'voice_off'), 4000);
   vscode.window.showInformationMessage(t(on ? 'voice_on' : 'voice_off'));
 }
@@ -1797,7 +1790,10 @@ function activate(context) {
   context.subscriptions.push({ dispose: () => clearInterval(sweeps) }, api.onChange(() => { if (api.token) setTimeout(() => sweepTranscripts(context, api), 8000); }));
   context.subscriptions.push({ dispose: () => { clearInterval(timer); clearInterval(watchTimer); } });
 }
-function deactivate() {}
-module.exports = { activate, deactivate, _test: { writeClaudeMd, refreshStart, startFile, noteModel, lookAtModel, modelState, ping, giveFile, checkUpdate, uploadToMoopi, wantsSync, temporaryName, prepareWorkspace, subscriptionNote, writeLocalSettings, parseTurn, refreshClaudeAccount, claudeAccountNow: () => claudeAccount, morningCheck,
+/** The window is closing or reloading: no voice outlives it. One person, 28.12.2026: a reading went on after the
+ *  window had started afresh, beside the new start's and out of every Stop's reach (0.9.25). The player also ends
+ *  by itself when this process is gone without a word (platform.play). */
+function deactivate() { try { assistant.hush(); } catch (e) {} }
+module.exports = { activate, deactivate, _test: { writeClaudeMd, turnsIn, heard, setVoice, voice, refreshStart, startFile, noteModel, lookAtModel, modelState, ping, giveFile, checkUpdate, uploadToMoopi, wantsSync, temporaryName, prepareWorkspace, subscriptionNote, writeLocalSettings, parseTurn, refreshClaudeAccount, claudeAccountNow: () => claudeAccount, morningCheck,
   // errors and reports (test/errors.test.js)
   noteError, reportError, sendLogs, takeHeldLogs, logReports, ownErrors, setErrorApi: (api, version) => { errorApi = api; errorExt = version || ''; } } };
