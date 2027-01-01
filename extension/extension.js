@@ -29,7 +29,7 @@ const T = {
         claude: 'Claude bilan suhbat', no_claude: 'Claude Code kengaytmasi topilmadi.', signin_elsewhere: 'Kirish \u2014 "Bugun" panelida.',
         voice_ask: 'Claude javoblarini ovoz bilan o\u2018qib berilsinmi? (MOOPI ovozi, keyin Cmd/Ctrl+Alt+V bilan yoqib-o\u2018chirasiz)', yes: 'Ha', no: 'Yo\u2018q', voice_on: 'Ovozli javob yoqildi', voice_off: 'Ovozli javob o\u2018chirildi',
         tips: 'O\u2018ng tomonda yozasiz, chapda MOOPI ko\u2018rsatadi va bajaradi. Rasm yoki skrinshotni Claude maydoniga tortib tashlang. Fayllar bo\u2018limidagi yulduzcha faylni Claude\u2019ga beradi.', ok: 'Tushundim',
-        uploaded: 'MOOPI\u2019ga yuklandi: {f}', upload_failed_f: 'MOOPI\u2019ga yuklab bo\u2018lmadi: {f}',
+        uploaded: 'MOOPI\u2019ga yuklandi: {f}', uploaded_n: 'MOOPI\u2019ga {n} ta fayl yuklandi', uploading: 'MOOPI\u2019ga yuklanmoqda: {i} / {n}', upload_failed_f: 'MOOPI\u2019ga yuklab bo\u2018lmadi: {f}',
         not_kept: 'MOOPI\u2019ga yuklanmadi: {f} \u2014 bu turdagi faylni MOOPI saqlamaydi. Fayl kompyuteringizda turibdi.', and_more: ' va yana {n} ta',
         file_ready: 'Fayl Claude uchun tayyor: {m} \u2014 yozish maydoniga qo\u2018ying (Cmd+V / Ctrl+V).', go_claude: 'Claude\u2019ga o\u2018tish', file_failed: 'Faylni olib bo\u2018lmadi', approvals_waiting: '{n} ta tasdiq kutmoqda', open_approvals: 'Tasdiqlarni ochish',
         send_logs: 'Xatoni yuborish', logs_sent: 'Jurnal MOOPI\u2019ga yuborildi, rahmat.', logs_failed: 'Jurnalni yuborib bo\u2018lmadi', installing_claude: 'Claude Code o\u2018rnatilmoqda\u2026', claude_installed: 'Claude Code o\u2018rnatildi.' },
@@ -41,7 +41,7 @@ const T = {
         claude: 'Разговор с Claude', no_claude: 'Расширение Claude Code не найдено.', signin_elsewhere: '\u0412\u0445\u043e\u0434 \u2014 \u0432 \u043f\u0430\u043d\u0435\u043b\u0438 \u00ab\u0411\u0443\u0433\u0443\u043d\u00bb.',
         voice_ask: '\u041e\u0437\u0432\u0443\u0447\u0438\u0432\u0430\u0442\u044c \u043e\u0442\u0432\u0435\u0442\u044b Claude \u0433\u043e\u043b\u043e\u0441\u043e\u043c MOOPI? (\u043f\u043e\u0442\u043e\u043c Cmd/Ctrl+Alt+V)', yes: '\u0414\u0430', no: '\u041d\u0435\u0442', voice_on: '\u0413\u043e\u043b\u043e\u0441\u043e\u0432\u044b\u0435 \u043e\u0442\u0432\u0435\u0442\u044b \u0432\u043a\u043b\u044e\u0447\u0435\u043d\u044b', voice_off: '\u0413\u043e\u043b\u043e\u0441\u043e\u0432\u044b\u0435 \u043e\u0442\u0432\u0435\u0442\u044b \u0432\u044b\u043a\u043b\u044e\u0447\u0435\u043d\u044b',
         tips: '\u0421\u043f\u0440\u0430\u0432\u0430 \u043f\u0438\u0448\u0435\u0442\u0435, \u0441\u043b\u0435\u0432\u0430 MOOPI \u043f\u043e\u043a\u0430\u0437\u044b\u0432\u0430\u0435\u0442 \u0438 \u0434\u0435\u043b\u0430\u0435\u0442. \u041f\u0435\u0440\u0435\u0442\u0430\u0449\u0438\u0442\u0435 \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0443 \u0432 \u043f\u043e\u043b\u0435 Claude. \u0417\u0432\u0451\u0437\u0434\u043e\u0447\u043a\u0430 \u0432 \u0424\u0430\u0439\u043b\u0430\u0445 \u043f\u0435\u0440\u0435\u0434\u0430\u0451\u0442 \u0444\u0430\u0439\u043b Claude.', ok: '\u041f\u043e\u043d\u044f\u0442\u043d\u043e',
-        uploaded: '\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043e \u0432 MOOPI: {f}', upload_failed_f: '\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c \u0432 MOOPI: {f}',
+        uploaded: '\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043e \u0432 MOOPI: {f}', uploaded_n: '\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043e \u0432 MOOPI \u0444\u0430\u0439\u043b\u043e\u0432: {n}', uploading: '\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u0432 MOOPI: {i} / {n}', upload_failed_f: '\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c \u0432 MOOPI: {f}',
         not_kept: '\u041d\u0435 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043e \u0432 MOOPI: {f} \u2014 \u0444\u0430\u0439\u043b\u044b \u0442\u0430\u043a\u043e\u0433\u043e \u0442\u0438\u043f\u0430 MOOPI \u043d\u0435 \u0445\u0440\u0430\u043d\u0438\u0442. \u0424\u0430\u0439\u043b \u043e\u0441\u0442\u0430\u043b\u0441\u044f \u043d\u0430 \u043a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440\u0435.', and_more: ' \u0438 \u0435\u0449\u0451 {n}',
         file_ready: '\u0424\u0430\u0439\u043b \u0433\u043e\u0442\u043e\u0432 \u0434\u043b\u044f Claude: {m} \u2014 \u0432\u0441\u0442\u0430\u0432\u044c\u0442\u0435 \u0432 \u043f\u043e\u043b\u0435 \u0432\u0432\u043e\u0434\u0430 (Cmd+V / Ctrl+V).', go_claude: '\u041f\u0435\u0440\u0435\u0439\u0442\u0438 \u043a Claude', file_failed: '\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u043e\u043b\u0443\u0447\u0438\u0442\u044c \u0444\u0430\u0439\u043b', approvals_waiting: '{n} \u0437\u0430\u043f\u0440\u043e\u0441\u043e\u0432 \u0436\u0434\u0443\u0442 \u043e\u0434\u043e\u0431\u0440\u0435\u043d\u0438\u044f', open_approvals: '\u041e\u0442\u043a\u0440\u044b\u0442\u044c \u043e\u0434\u043e\u0431\u0440\u0435\u043d\u0438\u044f',
         send_logs: '\u041e\u0442\u043f\u0440\u0430\u0432\u0438\u0442\u044c \u043e\u0442\u0447\u0451\u0442 \u043e\u0431 \u043e\u0448\u0438\u0431\u043a\u0435', logs_sent: '\u0416\u0443\u0440\u043d\u0430\u043b \u043e\u0442\u043f\u0440\u0430\u0432\u043b\u0435\u043d \u0432 MOOPI, \u0441\u043f\u0430\u0441\u0438\u0431\u043e.', logs_failed: '\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043e\u0442\u043f\u0440\u0430\u0432\u0438\u0442\u044c \u0436\u0443\u0440\u043d\u0430\u043b', installing_claude: '\u0423\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0430 Claude Code\u2026', claude_installed: 'Claude Code \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d.' },
@@ -185,7 +185,7 @@ class Api {
     const text = await r.text();
     let json = null; try { json = text ? JSON.parse(text) : null; } catch (e) {}
     if (r.status === 401 && this.token) { await this.signOut(); }
-    if (!r.ok) throw new Error((json && (json.detail || json.message)) || ('HTTP ' + r.status));
+    if (!r.ok) throw Object.assign(new Error((json && (json.detail || json.message)) || ('HTTP ' + r.status)), { status: r.status });
     return json;
   }
   get(p) { return this.request('GET', p); }
@@ -366,45 +366,153 @@ async function giveFile(context, api, id, name, drop) {
  *  stays on the computer: said once, not reported (0.9.15, tellNotKept). */
 const SYNC_FOLDERS = ['fayllar', 'tayyor'];
 const SYNC_MAX = 25 * 1024 * 1024;
+/** Paths remembered as sent. Was 1000: a folder past that forgot its oldest files and sent them again. */
+const SYNC_REMEMBER = 3000;
+/** Files one look over the folders puts in line (was 51, the top level only, against the burst below). */
+const SYNC_SWEEP = 300;
 const pendingUploads = new Map();
-async function uploadToMoopi(context, api, fsPath) {
+
+/** One file to MOOPI, nothing shown; what became of it, as `got`: 'sent'; 'same' (unchanged since it went);
+ *  'skip' (not a file, empty, too big, gone); 'not-kept' (MOOPI does not keep its type: 422); 'busy' (the
+ *  server said "a little later": 429, or it is restarting: 502, 503, 504); 'away' (the connection); 'failed'
+ *  (anything else, with `error`). What is remembered is read again just before it is written: two files go
+ *  at a time, and the one that finished second must not write the first one out. */
+async function sendFile(context, api, fsPath) {
   const name = path.basename(fsPath);
   try {
     const st = fs.statSync(fsPath);
-    if (!st.isFile() || st.size === 0 || st.size > SYNC_MAX) return;
-    const uploaded = context.globalState.get('moopi.uploaded') || {};
+    if (!st.isFile() || st.size === 0 || st.size > SYNC_MAX) return { got: 'skip' };
     // What is remembered of a path: when it was last sent and as which file of MOOPI's ({m, id}; before
     // 0.9.13 only the time, a number).
-    const known = uploaded[fsPath], sentAt = known && typeof known === 'object' ? known.m : known;
+    const known = (context.globalState.get('moopi.uploaded') || {})[fsPath];
+    const sentAt = known && typeof known === 'object' ? known.m : known;
     const earlier = known && typeof known === 'object' && Number.isInteger(known.id) ? known.id : null;
-    if (sentAt === st.mtimeMs) return;
+    if (sentAt === st.mtimeMs) return { got: 'same' };
     const form = new FormData();
     form.append('file', new Blob([fs.readFileSync(fsPath)]), name);
     const r = await fetch(`${api.base}/files${earlier ? '?replaces=' + earlier : ''}`, { method: 'POST', headers: { Authorization: 'Bearer ' + api.token }, body: form });
     if (r.status === 422) {
       // MOOPI read the file and does not keep it: its type (an empty or oversized one never gets this far).
       // Nothing broke — the person is told once, calmly, and this version of the file is not offered again.
+      const uploaded = context.globalState.get('moopi.uploaded') || {};
       uploaded[fsPath] = { m: st.mtimeMs, id: earlier, no: true };
       await context.globalState.update('moopi.uploaded', uploaded);
       console.log('[moopi] not kept by MOOPI: a ' + (path.extname(name).toLowerCase() || 'nameless') + ' file');
-      if (!(known && typeof known === 'object' && known.no)) tellNotKept(name);
-      return;
+      return { got: 'not-kept', told: !!(known && typeof known === 'object' && known.no) };
     }
+    if ([429, 502, 503, 504].includes(r.status)) return { got: 'busy', status: r.status };
     if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 120));
     let id = null; try { id = (await r.json()).id; } catch (e) {}
+    const uploaded = context.globalState.get('moopi.uploaded') || {};
     uploaded[fsPath] = { m: st.mtimeMs, id: Number.isInteger(id) ? id : earlier };
-    const keys = Object.keys(uploaded); if (keys.length > 1000) for (const k of keys.slice(0, keys.length - 1000)) delete uploaded[k];
+    const keys = Object.keys(uploaded); if (keys.length > SYNC_REMEMBER) for (const k of keys.slice(0, keys.length - SYNC_REMEMBER)) delete uploaded[k];
     await context.globalState.update('moopi.uploaded', uploaded);
     console.log('[moopi] uploaded', fsPath);
-    vscode.window.setStatusBarMessage(t('uploaded').replace('{f}', name), 6000);
-    vscode.window.showInformationMessage(t('uploaded').replace('{f}', name));
+    return { got: 'sent' };
   } catch (e) {
     // Gone before it was looked at: it was somebody's temporary file, or it was renamed — its new name comes
     // by itself. Not an error, and nothing for the person to read (0.9.13).
-    if (e && e.code === 'ENOENT') return;
-    reportError(context, api, 'upload', e);
-    vscode.window.showWarningMessage(t('upload_failed_f').replace('{f}', name) + ' (' + (e.message || e) + ')');
+    if (e && e.code === 'ENOENT') return { got: 'skip' };
+    if (net.offline(e)) return { got: 'away', error: e };
+    return { got: 'failed', error: e };
   }
+}
+
+/** The line the files go to MOOPI in (0.9.25). 01.01.2027, one person's Windows: about 160 photographs came
+ *  into the folder while the window stood still for 20 seconds; each file had its own timer, and when the
+ *  window woke all of them went out in the same second. MOOPI's door takes about 20 a second from one
+ *  computer, 80 more at a push: 58 uploads were turned away ("HTTP 429"), and with them the window's own
+ *  checks; the person got a notice for every file, 119 "yuklandi" and 58 "yuklab bo'lmadi", the owner three
+ *  "Yangi xato", and the 58 stayed off MOOPI until a start looked over the folder again (28.12: the same,
+ *  68 files, on the person's other computer). Now two go at a time, one after another; a "later" from the
+ *  server or a lost connection puts the file back at the head of the line and the line waits, 2 s, then
+ *  longer, up to a minute, for as long as the window is open; nothing of that is shown or reported. What
+ *  the person hears is one notice when the line is empty: the file's name when it was one, how many when
+ *  they were more, and the names of those that really failed. uploadToMoopi(path) resolves when that file
+ *  is done with. */
+const UPLOADS_AT_ONCE = 2;
+const UPLOAD_WAIT_FIRST_MS = 2000, UPLOAD_WAIT_MOST_MS = 60000;
+const uploads = { items: [], waiting: new Map(), flying: new Set(), wait: 0, resting: null, batch: null, bar: null };
+function uploadToMoopi(context, api, fsPath) {
+  return new Promise((resolve) => {
+    const waiting = uploads.waiting.get(fsPath);
+    if (waiting) { waiting.push(resolve); return; } // already in line: one upload for both
+    uploads.waiting.set(fsPath, [resolve]);
+    uploads.items.push(fsPath);
+    if (!uploads.batch) uploads.batch = { total: 0, done: 0, sent: [], failed: [], reason: '' };
+    uploads.batch.total += 1;
+    pumpUploads(context, api);
+  });
+}
+function pumpUploads(context, api) {
+  while (uploads.flying.size < UPLOADS_AT_ONCE && !uploads.resting) {
+    // A file already going is not sent twice at once: its newer save waits for it.
+    const i = uploads.items.findIndex((p) => !uploads.flying.has(p));
+    if (i < 0) break;
+    const fsPath = uploads.items.splice(i, 1)[0];
+    const done = uploads.waiting.get(fsPath) || []; uploads.waiting.delete(fsPath);
+    uploads.flying.add(fsPath);
+    uploadOne(context, api, fsPath).then((again) => {
+      uploads.flying.delete(fsPath);
+      if (again) {
+        const later = uploads.waiting.get(fsPath);
+        if (later) later.unshift(...done); // saved again meanwhile: already back in line
+        else { uploads.items.unshift(fsPath); uploads.waiting.set(fsPath, done); }
+        restUploads(context, api);
+      } else {
+        if (uploads.batch) uploads.batch.done += 1;
+        if (!uploads.items.length && !uploads.flying.size && !uploads.resting) uploadsDone();
+        for (const r of done) r();
+      }
+      pumpUploads(context, api);
+    });
+  }
+  showUploading();
+}
+/** One file from the line: true when it is to be tried again. */
+async function uploadOne(context, api, fsPath) {
+  const name = path.basename(fsPath);
+  let r;
+  try { r = await sendFile(context, api, fsPath); } catch (e) { r = { got: 'failed', error: e }; }
+  if (r.got === 'away') { noteError('upload', r.error); return true; }
+  if (r.got === 'busy') {
+    ownErrors.push(`${new Date().toISOString()} upload: busy: HTTP ${r.status}, tried again`); if (ownErrors.length > 100) ownErrors.shift();
+    console.warn('[moopi] upload: HTTP ' + r.status + ', tried again');
+    return true;
+  }
+  uploads.wait = 0;
+  const b = uploads.batch;
+  if (r.got === 'sent') { if (b) b.sent.push(name); }
+  else if (r.got === 'not-kept') { if (!r.told) tellNotKept(name); }
+  else if (r.got === 'failed') {
+    if (b) { b.failed.push(name); if (!b.reason) b.reason = String((r.error && r.error.message) || r.error); }
+    reportError(context, api, 'upload', r.error);
+  }
+  return false;
+}
+function restUploads(context, api) {
+  if (uploads.resting) return;
+  uploads.wait = Math.min(UPLOAD_WAIT_MOST_MS, uploads.wait ? uploads.wait * 2 : UPLOAD_WAIT_FIRST_MS);
+  uploads.resting = setTimeout(() => { uploads.resting = null; pumpUploads(context, api); }, uploads.wait);
+}
+function showUploading() {
+  const b = uploads.batch;
+  if (!b || b.total < 4) return;
+  try { if (uploads.bar) uploads.bar.dispose(); } catch (e) {}
+  uploads.bar = vscode.window.setStatusBarMessage(t('uploading').replace('{i}', b.done).replace('{n}', b.total), 15000);
+}
+function uploadsDone() {
+  const b = uploads.batch; uploads.batch = null;
+  try { if (uploads.bar) uploads.bar.dispose(); } catch (e) {}
+  uploads.bar = null;
+  if (!b) return;
+  const some = (names) => names.slice(0, 3).join(', ') + (names.length > 3 ? t('and_more').replace('{n}', names.length - 3) : '');
+  if (b.sent.length) {
+    const said = b.sent.length === 1 ? t('uploaded').replace('{f}', b.sent[0]) : t('uploaded_n').replace('{n}', b.sent.length);
+    vscode.window.setStatusBarMessage(said, 6000);
+    vscode.window.showInformationMessage(said);
+  }
+  if (b.failed.length) vscode.window.showWarningMessage(t('upload_failed_f').replace('{f}', some(b.failed)) + ' (' + b.reason + ')');
 }
 /** Files MOOPI does not keep (03.12.2026, one person, Windows: Claude copied four .html working files into
  *  tayyor/ beside the PDFs it had made from them; the server answered "this type is not supported" four
@@ -439,6 +547,29 @@ function scheduleUpload(context, api, fsPath) {
   clearTimeout(pendingUploads.get(fsPath));
   pendingUploads.set(fsPath, setTimeout(() => { pendingUploads.delete(fsPath); uploadToMoopi(context, api, fsPath); }, 2500));
 }
+/** What a look over the folders puts in line: the files in them and in their folders (the watcher follows
+ *  both; the look went over the top level only), new or changed since they went, at most SYNC_SWEEP at
+ *  once — the rest at the next look. Those turned away before 0.9.25 go up this way. */
+function filesToSend(context, root) {
+  const uploaded = context.globalState.get('moopi.uploaded') || {};
+  const out = [];
+  const walk = (dir, depth) => {
+    let entries = []; try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+    for (const d of entries) {
+      if (out.length >= SYNC_SWEEP) return;
+      if (temporaryName(d.name)) continue;
+      const p = path.join(dir, d.name);
+      if (d.isDirectory()) { if (depth < 4) walk(p, depth + 1); continue; }
+      if (!d.isFile() || !wantsSync(context, p)) continue;
+      let st; try { st = fs.statSync(p); } catch (e) { continue; }
+      if (st.size === 0 || st.size > SYNC_MAX) continue;
+      const known = uploaded[p], sentAt = known && typeof known === 'object' ? known.m : known;
+      if (sentAt !== st.mtimeMs) out.push(p);
+    }
+  };
+  for (const sub of SYNC_FOLDERS) walk(path.join(root, sub), 1);
+  return out;
+}
 function startSync(context, api) {
   const folder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
   if (!folder) return;
@@ -450,15 +581,10 @@ function startSync(context, api) {
     watcher.onDidChange((u) => scheduleUpload(context, api, u.fsPath));
     context.subscriptions.push(watcher);
   }
-  // What appeared while the window was closed.
+  // What appeared while the window was closed, and what was turned away before.
   const sweep = () => {
     if (!api.token) return;
-    let n = 0;
-    for (const sub of SYNC_FOLDERS) {
-      const dir = path.join(folder.uri.fsPath, sub);
-      let names = []; try { names = fs.readdirSync(dir); } catch (e) { continue; }
-      for (const name of names) { if (n++ > 50) break; scheduleUpload(context, api, path.join(dir, name)); }
-    }
+    for (const p of filesToSend(context, folder.uri.fsPath)) scheduleUpload(context, api, p);
   };
   setTimeout(sweep, 20000);
   context.subscriptions.push(api.onChange(() => { if (api.token) setTimeout(sweep, 5000); }));
@@ -732,10 +858,13 @@ function noteError(where, e) {
   // written in this window's list — it goes with the next report — and nothing is sent for it (net.js).
   // Neither is the window being closed while something still waited (net.closing).
   // Nor the server saying the voice service is away (net.voiceAway): it tells the owner itself.
+  // Nor the server's door saying "too many at once, a little later" (net.busy, HTTP 429): the call goes
+  // through on its next turn (0.9.25).
   const away = net.offline(e), gone = !away && net.closing(e), mute = !away && !gone && quietVoice(where, e);
-  const line = `${new Date().toISOString()} ${where}: ${away ? 'offline: ' + net.describe(e) : gone ? 'closing: ' + net.describe(e) : mute ? 'voice away: ' + net.describe(e) : String((e && e.stack) || e).slice(0, 800)}`;
+  const full = !away && !gone && !mute && net.busy(e);
+  const line = `${new Date().toISOString()} ${where}: ${away ? 'offline: ' + net.describe(e) : gone ? 'closing: ' + net.describe(e) : mute ? 'voice away: ' + net.describe(e) : full ? 'busy: ' + net.describe(e) : String((e && e.stack) || e).slice(0, 800)}`;
   ownErrors.push(line); if (ownErrors.length > 100) ownErrors.shift();
-  if (away || gone || mute) { console.warn('[moopi]', line); return; }
+  if (away || gone || mute || full) { console.warn('[moopi]', line); return; }
   console.error('[moopi]', line);
   sendError(where, e);
 }
@@ -835,7 +964,7 @@ async function sendLogs(context, api, reason, quiet) {
 let errorPingAt = 0;
 function reportError(context, api, where, e) {
   noteError(where, e);
-  if (net.offline(e) || net.closing(e) || quietVoice(where, e)) return; // nothing to report (and, offline, the report could not be sent anyway)
+  if (net.offline(e) || net.closing(e) || quietVoice(where, e) || net.busy(e)) return; // nothing to report (and, offline, the report could not be sent anyway)
   const now = Date.now();
   if (now - errorPingAt > 60000) { errorPingAt = now; ping(context, api, `${where}: ${String((e && e.message) || e).slice(0, 300)}`).catch(() => {}); }
   if (now - logsSentAt > 3600 * 1000) { logsSentAt = now; logsSendCount = 0; }
@@ -975,8 +1104,10 @@ async function refreshStart(context, api, force) {
     await writeClaudeMd(context, api);
   } catch (e) {
     // The connection being away is nothing; a fault of the server is reported once in a run, not every five minutes.
-    if (!net.offline(e)) startFailedAt = Date.now();
-    if (net.offline(e) || !startReported) { startReported = startReported || !net.offline(e); noteError('start', e); }
+    // The server's "a little later" (429) is neither: tried again at the next turn, as a lost connection is.
+    const passing = net.offline(e) || net.busy(e);
+    if (!passing) startFailedAt = Date.now();
+    if (passing || !startReported) { startReported = startReported || !passing; noteError('start', e); }
     else console.warn('[moopi] start:', net.describe(e));
   } finally { startBusy = false; }
 }
@@ -1794,6 +1925,6 @@ function activate(context) {
  *  window had started afresh, beside the new start's and out of every Stop's reach (0.9.25). The player also ends
  *  by itself when this process is gone without a word (platform.play). */
 function deactivate() { try { assistant.hush(); } catch (e) {} }
-module.exports = { activate, deactivate, _test: { writeClaudeMd, turnsIn, heard, setVoice, voice, refreshStart, startFile, noteModel, lookAtModel, modelState, ping, giveFile, checkUpdate, uploadToMoopi, wantsSync, temporaryName, prepareWorkspace, subscriptionNote, writeLocalSettings, parseTurn, refreshClaudeAccount, claudeAccountNow: () => claudeAccount, morningCheck,
+module.exports = { activate, deactivate, _test: { writeClaudeMd, turnsIn, heard, setVoice, voice, refreshStart, startFile, noteModel, lookAtModel, modelState, ping, giveFile, checkUpdate, uploadToMoopi, sendFile, filesToSend, wantsSync, temporaryName, prepareWorkspace, subscriptionNote, writeLocalSettings, parseTurn, refreshClaudeAccount, claudeAccountNow: () => claudeAccount, morningCheck,
   // errors and reports (test/errors.test.js)
   noteError, reportError, sendLogs, takeHeldLogs, logReports, ownErrors, setErrorApi: (api, version) => { errorApi = api; errorExt = version || ''; } } };

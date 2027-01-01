@@ -126,3 +126,15 @@ test('the server saying the voice service is away is told apart from its own fau
   assert.equal(net.voiceAway(null), false);
 });
 
+
+// 0.9.25: MOOPI's door saying "too many at once, a little later" is not a fault (01.01.2027, 160 uploads in a second).
+test('the server\'s "a little later" is told apart from its faults', () => {
+  assert.ok(net.busy(new Error('HTTP 429')));
+  assert.ok(net.busy('Error: HTTP 429 <html><head><title>429 Too Many Requests</title>'));
+  assert.ok(net.busy(Object.assign(new Error('Juda ko\'p urinish'), { status: 429 }))); // the server's own words
+  assert.equal(net.busy(new Error('HTTP 500')), false);
+  assert.equal(net.busy(Object.assign(new Error('HTTP 401'), { status: 401 })), false);
+  assert.equal(net.busy(new Error('HTTP 4290')), false);
+  assert.equal(net.busy(null), false);
+  assert.equal(net.offline(new Error('HTTP 429')), false, 'and it is not a lost connection');
+});

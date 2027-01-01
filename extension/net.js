@@ -58,6 +58,20 @@ function voiceAway(e) {
   return /^(Error: )?HTTP (429|502|503|504)\b/.test(String((e && typeof e === 'object' && e.message) || e || '').trim());
 }
 
+/** Did MOOPI's server say "too many at once, a little later" (HTTP 429)? Its door lets one computer in
+ *  about 20 times a second, 80 more at a push. 01.01.2027, one person's Windows: the window stood still for
+ *  20 seconds while about 160 photographs came into its folder, and when it woke every waiting upload and
+ *  every check went out in the same second; the door said 429 to 58 uploads and to the ping, the morning
+ *  check and the watched folders, and the owner got three "Yangi xato" notices (and on 28.12 the same with 68
+ *  uploads on the person's other computer). Nothing broke and nothing is ours to fix: the same call goes
+ *  through a moment later (0.9.25). The answer may carry the server's own words, so the status is looked at
+ *  first (Api.request gives it as `status`). */
+function busy(e) {
+  if (!e) return false;
+  if (typeof e === 'object' && e.status === 429) return true;
+  return /^(Error: )?HTTP 429\b/.test(String((typeof e === 'object' && e.message) || e).trim());
+}
+
 /** The message with its real reason: "fetch failed (ENOTFOUND mcp.moopi.uz)". */
 function describe(e) {
   const message = String((e && e.message) || e);
@@ -103,4 +117,4 @@ function holder(send, save = () => {}) {
   };
 }
 
-module.exports = { offline, closing, voiceAway, describe, holder };
+module.exports = { offline, closing, voiceAway, busy, describe, holder };

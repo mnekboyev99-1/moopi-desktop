@@ -144,3 +144,22 @@ test('one unanswered "is Claude signed in" changes nothing and is no error; thre
   assert.deepEqual(seen, ['active', 'active', 'active', 'active', 'active', 'active', 'unknown', 'unknown', 'none']);
   assert.deepEqual(errors, [0, 0, 0, 0, 0, 0, 1, 1, 1]);
 });
+
+// 0.9.25. 01.01.2027, one person's Windows: the window woke from a 20-second stall and its checks went out
+// together with about 160 uploads; MOOPI's door said "429, a little later" to the ping, the morning check and
+// the watched folders, and the owner got three "Yangi xato". Each of them runs again within minutes.
+test('the server\'s "a little later" (429) is written down here and sent nowhere', async () => {
+  calls = []; network = 'up';
+  ext.noteError('ping', new Error('HTTP 429'));
+  ext.noteError('watchMoopi', new Error('HTTP 429'));
+  ext.reportError(context, api, 'memorySync', Object.assign(new Error('Juda ko\'p so\'rov, keyinroq urinib ko\'ring'), { status: 429 }));
+  await settle();
+  assert.deepEqual(calls, [], 'no error, no ping and no report');
+  const last = ext.ownErrors.slice(-3).join('\n');
+  assert.match(last, /ping: busy: HTTP 429/);
+  assert.match(last, /memorySync: busy: /);
+
+  ext.noteError('morning', Object.assign(new Error('HTTP 500'), { status: 500 })); // a fault of the server still is
+  await settle();
+  assert.deepEqual(calls.filter((c) => c[1] === '/client/errors').map((c) => JSON.parse(c[2]).errors[0].where), ['morning']);
+});

@@ -159,3 +159,124 @@ test('what an older version remembered (a time, no id) still works: sent once mo
   assert.ok(Number.isInteger(state['moopi.uploaded'][file].id));
 });
 
+
+// 0.9.25. 01.01.2027, one person's Windows: about 160 photographs came into the folder while the window stood
+// still for 20 seconds; when it woke, every file's timer fired in the same second. MOOPI's door takes about 20
+// a second from one computer (80 more at a push): 58 uploads got "HTTP 429", the person a notice for every
+// file (119 + 58), the owner "Yangi xato" notices, and the 58 stayed off MOOPI.
+const turn = () => new Promise((r) => setImmediate(r));
+const turns = async (n = 40) => { for (let i = 0; i < n; i++) await turn(); };
+
+test('160 files at once: two go at a time, all of them go, and the person hears one notice', async () => {
+  const folder = path.join(dir, 'fayllar', 'rasmlar'); fs.mkdirSync(folder, { recursive: true });
+  const paths = Array.from({ length: 160 }, (_, i) => path.join(folder, `rasm-${String(i + 1).padStart(3, '0')}.png`));
+  for (const p of paths) fs.writeFileSync(p, 'png ' + p);
+  calls = []; shown.length = 0;
+  let going = 0, most = 0;
+  const ok = global.fetch;
+  global.fetch = async (url, opts = {}) => {
+    if (!/\/files(\?|$)/.test(String(url)) || opts.method !== 'POST') return ok(url, opts);
+    calls.push(['POST', '/files']);
+    going += 1; most = Math.max(most, going);
+    await turn(); await turn();
+    going -= 1;
+    return { ok: true, status: 200, json: async () => ({ id: ++nextId }), text: async () => '' };
+  };
+  try { await Promise.all(paths.map((p) => ext.uploadToMoopi(context, api, p))); } finally { global.fetch = ok; }
+  assert.equal(calls.length, 160, 'every file went, once');
+  assert.equal(most, 2, 'never more than two at a time');
+  assert.deepEqual(shown, [['info', 'MOOPI\u2019ga 160 ta fayl yuklandi']]);
+  assert.ok(paths.every((p) => Number.isInteger(state['moopi.uploaded'][p].id)), 'each remembered with its id (two at a time write none out)');
+});
+
+test('the server says "a little later" (429) or is restarting (503): the line waits and goes on, nothing is shown or reported', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const paths = Array.from({ length: 6 }, (_, i) => path.join(dir, 'tayyor', `jadval-${i + 1}.xlsx`));
+  for (const p of paths) fs.writeFileSync(p, 'xlsx ' + p);
+  calls = []; shown.length = 0;
+  const answers = [429, 429, 503, 429]; // then the door is open
+  const ok = global.fetch;
+  global.fetch = async (url, opts = {}) => {
+    if (!/\/files(\?|$)/.test(String(url)) || opts.method !== 'POST') return ok(url, opts);
+    calls.push(['POST', '/files']);
+    const status = answers.shift() || 200;
+    return status === 200 ? { ok: true, status, json: async () => ({ id: ++nextId }), text: async () => '' }
+      : { ok: false, status, text: async () => '<html><head><title>' + status + '</title></head></html>' };
+  };
+  let finished = false;
+  try {
+    const all = Promise.all(paths.map((p) => ext.uploadToMoopi(context, api, p))).then(() => { finished = true; });
+    await turns();
+    assert.equal(calls.length, 2, 'two tried, both turned away: the line rests');
+    t.mock.timers.tick(1999); await turns();
+    assert.equal(calls.length, 2, 'for two seconds');
+    t.mock.timers.tick(1); await turns();
+    assert.equal(calls.length, 4, 'then the same two again: turned away once more');
+    t.mock.timers.tick(3999); await turns();
+    assert.equal(calls.length, 4, 'now it rests longer: four seconds');
+    t.mock.timers.tick(1); await turns();
+    await all;
+    assert.ok(finished);
+    assert.equal(calls.length, 10, 'four turned away + six sent');
+  } finally { global.fetch = ok; }
+  assert.ok(paths.every((p) => Number.isInteger(state['moopi.uploaded'][p].id)), 'all six are in MOOPI');
+  assert.deepEqual(shown, [['info', 'MOOPI\u2019ga 6 ta fayl yuklandi']], 'no "could not upload" for a file that went a moment later');
+  assert.equal(calls.some((c) => c[1] === '/client/errors'), false, 'and the owner is not told: nothing broke');
+});
+
+test('the connection drops in the middle of the line: the files wait for it and go, nothing is shown or reported', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const paths = Array.from({ length: 3 }, (_, i) => path.join(dir, 'tayyor', `hisobot-${i + 1}.pdf`));
+  for (const p of paths) fs.writeFileSync(p, 'pdf ' + p);
+  calls = []; shown.length = 0;
+  let down = true;
+  const ok = global.fetch;
+  global.fetch = async (url, opts = {}) => {
+    if (!/\/files(\?|$)/.test(String(url)) || opts.method !== 'POST') return ok(url, opts);
+    calls.push(['POST', '/files']);
+    if (down) { const e = new TypeError('fetch failed'); e.cause = Object.assign(new Error('getaddrinfo ENOTFOUND moopi.uz'), { code: 'ENOTFOUND' }); throw e; }
+    return { ok: true, status: 200, json: async () => ({ id: ++nextId }), text: async () => '' };
+  };
+  try {
+    const all = Promise.all(paths.map((p) => ext.uploadToMoopi(context, api, p)));
+    await turns();
+    t.mock.timers.tick(2000); await turns();
+    t.mock.timers.tick(4000); await turns();
+    assert.equal(calls.length, 6, 'tried three times, two at a time, without a connection');
+    down = false;
+    t.mock.timers.tick(8000); await turns();
+    await all;
+  } finally { global.fetch = ok; }
+  assert.ok(paths.every((p) => Number.isInteger(state['moopi.uploaded'][p].id)));
+  assert.deepEqual(shown, [['info', 'MOOPI\u2019ga 3 ta fayl yuklandi']]);
+  assert.equal(calls.some((c) => c[1] === '/client/errors'), false);
+});
+
+test('the same file asked for twice at once goes once', async () => {
+  const file = path.join(dir, 'tayyor', 'reja.docx'); fs.writeFileSync(file, 'reja');
+  calls = []; shown.length = 0;
+  await Promise.all([ext.uploadToMoopi(context, api, file), ext.uploadToMoopi(context, api, file), ext.uploadToMoopi(context, api, file)]);
+  assert.deepEqual(calls.filter((c) => c[1].startsWith('/files')), [['POST', '/files']]);
+  assert.deepEqual(shown, [['info', 'MOOPI\u2019ga yuklandi: reja.docx']]);
+});
+
+test('a look over the folders finds what is not in MOOPI yet, in their folders too, and no more than 300 at once', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moopi-sweep-'));
+  const own = {};
+  const ctx = { globalState: { get: (k) => own[k], update: async (k, v) => { own[k] = v; } } };
+  try {
+    const put = (rel, text = 'x') => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
+    const fresh = put('fayllar/yangi.pdf');
+    const deep = put('fayllar/dokon/rasmlar/kirish.png');
+    const sent = put('tayyor/hisobot.xlsx');
+    const changed = put('tayyor/reja.docx');
+    put('tayyor/hisobot.xlsx.tmp.2044.b7f524'); put('fayllar/.DS_Store'); put('fayllar/~$jadval.xlsx'); put('fayllar/bosh.txt', '');
+    const given = put('fayllar/moopidan.pdf');
+    own['moopi.fromMoopi'] = [given];
+    own['moopi.uploaded'] = { [sent]: { m: fs.statSync(sent).mtimeMs, id: 7 }, [changed]: { m: fs.statSync(changed).mtimeMs - 1000, id: 8 } };
+    assert.deepEqual(ext.filesToSend(ctx, root).sort(), [changed, deep, fresh].sort());
+
+    for (let i = 0; i < 320; i++) put(`fayllar/kop/${i}.jpg`);
+    assert.equal(ext.filesToSend(ctx, root).length, 300, 'the rest at the next look');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
